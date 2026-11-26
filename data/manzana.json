@@ -1,0 +1,49 @@
+{
+  "_descripcion": "Geometria ILUSTRATIVA de una manzana generica inspirada en un sector urbano de Medellin (corredor rio Aburra, sector Industriales). NO son datos reales de la zona. Reemplazar este archivo por la manzana real cuando se decida la calle/manzana definitiva. Unidades en metros. Origen (0,0) en el centro de la escena.",
+  "_sistema": "Plano XZ horizontal (x = este-oeste, z = norte-sur). La altura de edificios va en Y. Cada piso ~3 m.",
+  "_trazado": "Avenida 14 m (x -7..7). Anden 6 m (x 7..13, centro en 10). Margen libre 2 m. Edificios desde x=15 (centro 23). Arboles en el centro del anden (x +-10).",
+
+  "avenida": {
+    "_descripcion": "Calzada de asfalto que cruza la manzana de un extremo a otro.",
+    "ancho": 14,
+    "largo": 120,
+    "direccion": "z"
+  },
+
+  "andenes": {
+    "_descripcion": "Dos andenes (aceras) a cada lado de la avenida. Mas anchos para que quepan los arboles sin tocar las fachadas.",
+    "ancho": 6,
+    "largo": 120
+  },
+
+  "edificios": [
+    { "_nota": "costado oeste, norte a sur", "x": -23, "z": -42, "ancho": 16, "fondo": 22, "pisos": 5 },
+    { "x": -23, "z": -16, "ancho": 16, "fondo": 20, "pisos": 8 },
+    { "x": -23, "z": 8,   "ancho": 16, "fondo": 22, "pisos": 3 },
+    { "x": -23, "z": 34,  "ancho": 16, "fondo": 24, "pisos": 6 },
+
+    { "_nota": "costado este, norte a sur", "x": 23, "z": -40, "ancho": 16, "fondo": 24, "pisos": 4 },
+    { "x": 23, "z": -14, "ancho": 16, "fondo": 20, "pisos": 7 },
+    { "x": 23, "z": 10,  "ancho": 16, "fondo": 22, "pisos": 2 },
+    { "x": 23, "z": 36,  "ancho": 16, "fondo": 22, "pisos": 5 }
+  ],
+
+  "arboles": {
+    "_descripcion": "Arboles existentes HOY (pocos), centrados en el anden (x +-10).",
+    "posiciones": [
+      { "x": -10, "z": -30 },
+      { "x": 10,  "z": 5 },
+      { "x": -10, "z": 28 }
+    ]
+  },
+
+  "arboles_solucion": {
+    "_descripcion": "Arboles NUEVOS que aparecen solo en el modo 'Con la solucion'. Ilustrativos: una muestra de los 120 arboles de sombra del proyecto (no caben 120 en esta manzana de prueba). Centrados en el anden (x +-10).",
+    "posiciones": [
+      { "x": -10, "z": -42 }, { "x": -10, "z": -18 }, { "x": -10, "z": -6 },
+      { "x": -10, "z": 16 }, { "x": -10, "z": 40 },
+      { "x": 10, "z": -38 }, { "x": 10, "z": -26 }, { "x": 10, "z": -14 },
+      { "x": 10, "z": 18 }, { "x": 10, "z": 30 }, { "x": 10, "z": 42 }
+    ]
+  }
+}

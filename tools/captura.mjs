@@ -1,0 +1,87 @@
+// Script de autorevision: abre el prototipo en un navegador headless con WebGL
+// y toma varias capturas desde distintos angulos. Uso interno (no se publica).
+import { chromium } from 'playwright';
+
+const URL = process.env.URL || 'http://localhost:8099/index.html';
+const SALIDA = process.env.SALIDA || '/tmp';
+
+const browser = await chromium.launch({
+  args: [
+    '--use-gl=angle',
+    '--use-angle=swiftshader',   // WebGL por software (sin GPU real)
+    '--ignore-gpu-blocklist',
+    '--enable-webgl',
+    '--disable-web-security'
+  ]
+});
+
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+
+const errores = [];
+page.on('console', m => { if (m.type() === 'error') errores.push(m.text()); });
+page.on('pageerror', e => errores.push('PAGEERROR: ' + e.message));
+
+await page.goto(URL, { waitUntil: 'networkidle' });
+await page.waitForTimeout(2500); // dejar que cargue JSON y construya la escena
+
+// Oculta la capa de "clic para mirar" para ver la escena limpia.
+await page.evaluate(() => {
+  const o = document.getElementById('clic-para-mirar');
+  if (o) o.style.display = 'none';
+});
+
+// Toma capturas moviendo la camara desde el modulo (expuesto para depurar).
+async function mirar(nombre, pos, lookAt) {
+  await page.evaluate(({ pos, lookAt }) => {
+    // Acceso de depuracion: el bucle usa estas variables globales si existen.
+    if (window.__debug) window.__debug(pos, lookAt);
+  }, { pos, lookAt });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${SALIDA}/${nombre}.png` });
+  console.log('captura:', nombre);
+}
+
+// Captura por defecto (vista desde el punto central): se ve el panel flotante 3D + HUD.
+await mirar('iter4_panel_central', [0, 1.6, 9.5], [-1.8, 1.55, 8.2]);
+console.log('captura: iter4_panel_central');
+
+// Aire ondulante: vista de calle en 'hoy' (el aire se ve sutil sobre el asfalto).
+await mirar('iter5_aire_calle', [0, 1.6, 50], [0, 0.5, -20]);
+console.log('captura: iter5_aire_calle');
+
+// Control de hora: mediodia (sol alto, cielo azul, sombras cortas).
+await page.evaluate(() => window.__hora && window.__hora(12));
+await page.waitForTimeout(300);
+await mirar('iter5_mediodia', [0, 12, 60], [0, 3, 0]);
+console.log('captura: iter5_mediodia');
+
+// Control de hora: atardecer (sol bajo, cielo naranja, sombras largas).
+await page.evaluate(() => window.__hora && window.__hora(17.5));
+await page.waitForTimeout(300);
+await mirar('iter5_atardecer', [0, 12, 60], [0, 3, 0]);
+console.log('captura: iter5_atardecer');
+
+// --- Estado HOY ---
+await mirar('iter2_hoy_aerea', [0, 70, 90], [0, 0, 0]);
+await mirar('iter2_hoy_calle', [0, 1.6, 55], [0, 3, -20]);
+
+// --- Cambiar a estado SOLUCION (boton en pantalla) ---
+await page.click('#btn-estado');
+await page.waitForTimeout(500);
+
+await mirar('iter2_sol_aerea', [0, 70, 90], [0, 0, 0]);
+await mirar('iter2_sol_calle', [0, 1.6, 55], [0, 3, -20]);
+
+// --- Modo TERMICO en estado SOLUCION ---
+await page.click('#btn-termico');
+await page.waitForTimeout(500);
+await mirar('iter3_termico_sol_aerea', [0, 70, 90], [0, 0, 0]);
+
+// --- Modo TERMICO en estado HOY (para comparar temperaturas) ---
+await page.click('#btn-estado');
+await page.waitForTimeout(500);
+await mirar('iter3_termico_hoy_aerea', [0, 70, 90], [0, 0, 0]);
+await mirar('iter3_termico_hoy_calle', [0, 1.6, 55], [0, 3, -20]);
+
+console.log('\\nERRORES DE CONSOLA:', errores.length ? errores : 'ninguno');
+await browser.close();

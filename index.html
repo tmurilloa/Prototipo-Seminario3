@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isla de calor urbana - Prototipo VR (UNAL Minas)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+
+    /* Capa para pedir "clic para mirar" (bloqueo de puntero en escritorio) */
+    #clic-para-mirar {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; align-items: center; justify-content: center;
+      flex-direction: column; gap: 10px;
+      background: rgba(10, 20, 30, 0.55); color: #fff; text-align: center;
+      cursor: pointer; user-select: none;
+    }
+    #clic-para-mirar .caja {
+      background: rgba(0,0,0,0.45); padding: 20px 26px; border-radius: 12px;
+      max-width: 420px;
+    }
+    #clic-para-mirar h1 { font-size: 20px; margin-bottom: 8px; }
+    #clic-para-mirar p { font-size: 14px; line-height: 1.5; opacity: 0.9; }
+    #clic-para-mirar .tecla {
+      display: inline-block; background: #fff; color: #111; border-radius: 5px;
+      padding: 1px 7px; font-weight: 600; margin: 0 1px;
+    }
+
+    /* Botones de interfaz en pantalla (arriba a la izquierda) */
+    #ui {
+      position: fixed; top: 14px; left: 14px; z-index: 20;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    #ui button {
+      font-family: inherit; font-size: 14px; font-weight: 600;
+      color: #12303f; background: rgba(255,255,255,0.92);
+      border: none; border-radius: 9px; padding: 10px 14px;
+      cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+      text-align: left; min-width: 190px;
+    }
+    #ui button:hover { background: #fff; }
+
+    /* Control de hora del dia */
+    #hora-control {
+      background: rgba(255,255,255,0.92); border-radius: 9px;
+      padding: 10px 14px; min-width: 190px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.25); color: #12303f;
+    }
+    #hora-control label { font-size: 13px; font-weight: 600; display: block; margin-bottom: 6px; }
+    #hora-control #hora-label { color: #0a5a86; }
+    #hora-control input[type=range] { width: 100%; cursor: pointer; }
+
+    /* Panel de datos (HUD): el mismo canvas que la textura 3D, abajo-izquierda */
+    #panel-hud {
+      position: fixed; bottom: 14px; left: 14px; z-index: 15;
+      width: 420px; height: auto;
+      border-radius: 14px; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+      pointer-events: none;
+    }
+    /* Mirilla central: punto fino para saber a donde apuntas */
+    #mirilla {
+      position: fixed; top: 50%; left: 50%; z-index: 16;
+      width: 6px; height: 6px; margin: -3px 0 0 -3px;
+      background: rgba(255,255,255,0.85); border-radius: 50%;
+      pointer-events: none;
+    }
+
+    /* Leyenda de la paleta de color (abajo a la derecha, solo modo termico) */
+    #leyenda-termica {
+      position: fixed; bottom: 70px; right: 16px; z-index: 20; display: none;
+      align-items: center; gap: 8px;
+      font-size: 12px; font-weight: 600; color: #fff;
+      background: rgba(0,0,0,0.55); padding: 8px 12px; border-radius: 9px;
+    }
+    #leyenda-termica .barra {
+      width: 120px; height: 12px; border-radius: 6px;
+      /* Gradiente aproximado de la paleta inferno */
+      background: linear-gradient(to right, #000004, #420a68, #932667, #dd513a, #fca50a, #fcffa4);
+    }
+
+    /* Boton VR de three.js: lo dejamos visible abajo */
+  </style>
+</head>
+<body>
+  <!-- Botones de interfaz (escritorio). En VR se usa el gatillo del mando. -->
+  <div id="ui">
+    <button id="btn-estado">Ver: Hoy</button>
+    <button id="btn-termico">Modo: Realista</button>
+    <div id="hora-control">
+      <label>Hora del dia: <span id="hora-label">16:30</span></label>
+      <input id="hora-slider" type="range" min="6" max="18" step="0.25" value="16.5" />
+    </div>
+  </div>
+
+  <!-- Indicador de la temperatura: ahora vive en el panel de datos -->
+  <div id="mirilla"></div>
+
+  <!-- Leyenda de la paleta de color (solo visible en modo termico via JS) -->
+  <div id="leyenda-termica">
+    <span>35 °C</span>
+    <div class="barra"></div>
+    <span>48 °C</span>
+  </div>
+
+  <!-- Capa inicial: el navegador exige un clic para capturar el raton -->
+  <div id="clic-para-mirar">
+    <div class="caja">
+      <h1>Prototipo: isla de calor urbana</h1>
+      <p>
+        Haz <strong>clic</strong> para mirar alrededor con el raton.<br>
+        Muevete con <span class="tecla">W</span><span class="tecla">A</span><span class="tecla">S</span><span class="tecla">D</span>.<br>
+        Pulsa <span class="tecla">Esc</span> para soltar el raton.<br>
+        Pulsa <span class="tecla">E</span> alternar Hoy / Con la solucion.<br>
+        Pulsa <span class="tecla">T</span> para el modo termico.
+      </p>
+      <p style="margin-top:10px; font-size:12px; opacity:0.75;">
+        Si tienes gafas VR, usa el boton "ENTER VR" (abajo).
+      </p>
+    </div>
+  </div>
+
+  <!-- Import map: 'three' y sus addons apuntan a la copia LOCAL en libs/ -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./libs/three/three.module.js",
+      "three/addons/": "./libs/three/addons/"
+    }
+  }
+  </script>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

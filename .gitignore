@@ -1,0 +1,7 @@
+# Dependencias de Node: SOLO se usan para la herramienta interna de capturas
+# (tools/captura.mjs con Playwright). NO hacen falta para correr el prototipo.
+node_modules/
+
+# Archivos del sistema
+.DS_Store
+Thumbs.db
