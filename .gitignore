@@ -2,6 +2,11 @@
 # (tools/captura.mjs con Playwright). NO hacen falta para correr el prototipo.
 node_modules/
 
+# Assets .glb de Kenney aun NO integrados en la escena (Fase 8 pendiente).
+# Se excluyen por ahora para no subir ~9 MB de modelos sin usar a GitHub Pages.
+# Cuando se integren, quitar esta linea y subir SOLO los modelos usados.
+assets/
+
 # Archivos del sistema
 .DS_Store
 Thumbs.db

@@ -66,5 +66,37 @@ export const CONFIG = {
     cubiertaFria:   0xeef0f2,  // cubierta fria reflectante (SOLUCION), casi blanca
     andenOscuro:    0x8c8880,  // anden de concreto gris (HOY)
     andenClaro:     0xcfcabf   // adoquin gris claro mate, alto albedo (SOLUCION)
+  },
+
+  // -----------------------------------------------------------
+  // Cielo con degradado (domo). El color del cielo se interpola entre
+  // "dia" (sol alto) y "tarde" (sol bajo) segun la hora. Hex.
+  //   cenit   = color arriba (hacia el cielo)
+  //   horizonte = color abajo (hacia el borde del suelo)
+  // -----------------------------------------------------------
+  cielo: {
+    cenitDia:       0x4a86c5,  // azul medio arriba al mediodia
+    horizonteDia:   0xbcd4e8,  // azul palido cerca del horizonte
+    cenitTarde:     0x6f82ab,  // violeta/azul apagado arriba al atardecer
+    horizonteTarde: 0xf0c48a,  // naranja calido en el horizonte al atardecer
+    colorSolDisco:  0xfff2cf,  // color del disco del sol
+    colorSolHalo:   0xffcf87   // color del halo/glow alrededor del sol
+  },
+
+  // -----------------------------------------------------------
+  // Fachadas de los edificios (Fase 8, detalle por codigo, estilo maqueta).
+  // Rejilla de ventanas en las 4 caras + planta baja distinta. Todo barato
+  // (instancing). Ajustable sin tocar codigo.
+  // -----------------------------------------------------------
+  fachadas: {
+    ventanaAncho:    1.4,    // m  ancho de cada ventana
+    ventanaAlto:     1.6,    // m  alto de cada ventana
+    separacionX:     3.2,    // m  distancia entre centros de ventana (horizontal)
+    alturaPiso:      3.0,    // m  debe coincidir con PISO (una fila por piso)
+    margenBorde:     1.6,    // m  margen libre en las esquinas de cada cara
+    colorVentana:    0x2b3440,  // vidrio apagado (de dia / sin sol directo)
+    colorVentanaSol: 0xffe6b0,  // reflejo calido del sol (al atardecer)
+    colorMarco:      0x6b6358,  // marco/alfeizar
+    colorPuerta:     0x3a342c    // puerta / vitrina a nivel de calle
   }
 };

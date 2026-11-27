@@ -27,6 +27,15 @@ let modoTermico = false;
 let sol = null;
 let horaActual = CONFIG.escena.horaInicial;
 
+// Cielo: domo con degradado (shader) y "astro" del sol (disco + halo/glow).
+// Se guardan aqui para actualizarlos cuando cambia la hora del dia.
+const cielo = {
+  domo: null,        // malla esferica invertida con el degradado
+  grupoSol: null,    // grupo que contiene disco + halo, se mueve con la hora
+  disco: null,       // sprite del disco solar
+  halo: null         // sprite grande semitransparente alrededor del disco
+};
+
 // Raycaster para leer la temperatura de la superficie que se mira.
 const raycaster = new THREE.Raycaster();
 const centroPantalla = new THREE.Vector2(0, 0); // centro de la camara
@@ -66,6 +75,11 @@ async function init() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap; // sombras suaves y baratas
+  // Tono cinematografico calido (ACES): da contraste y color agradable sin
+  // post-proceso. Compatible con VR (a diferencia de EffectComposer/bloom).
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.xr.enabled = true;
   document.body.appendChild(renderer.domElement);
 
@@ -74,8 +88,9 @@ async function init() {
 
   // ---- Escena y cielo ---------------------------------------
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xbcd4e8);      // cielo de tarde claro
-  scene.fog = new THREE.Fog(0xcfe0ef, 90, 220);      // niebla suave a lo lejos
+  scene.fog = new THREE.Fog(0xcfe0ef, 90, 260);      // niebla suave a lo lejos
+  // Domo de cielo con degradado + disco/halo del sol (se construye abajo).
+  construirCielo();
 
   // ---- Camara -----------------------------------------------
   camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -121,6 +136,7 @@ async function init() {
   // Arboles NUEVOS de la solucion (visibles solo en estado 'solucion').
   refs.arbolesSolucion = construirArboles(manzana.arboles_solucion.posiciones);
   refs.arbolesSolucion.visible = false;
+  escalarArboles(refs.arbolesSolucion, 0); // empiezan "sin crecer" para la transicion
   scene.add(refs.arbolesSolucion);
 
   // Aire ondulante (calima) sobre el asfalto, solo visible en 'hoy'.
@@ -142,8 +158,8 @@ async function init() {
   slider.addEventListener('input', e => cambiarHora(parseFloat(e.target.value)));
   cambiarHora(horaActual); // inicializa la etiqueta
 
-  // Aplicar el estado inicial ('hoy').
-  aplicarEstado('hoy');
+  // Aplicar el estado inicial ('hoy') sin animacion.
+  aplicarEstado('hoy', true);
 
   // ---- Eventos de ventana -----------------------------------
   window.addEventListener('resize', onResize);
@@ -167,6 +183,104 @@ async function init() {
 //  CONSTRUCCION DE LA ESCENA
 // =============================================================
 
+// Crea una textura radial suave (blanco al centro, transparente al borde).
+// Se usa para el disco del sol y para su halo (glow barato, sin post-proceso).
+function texturaRadial(suavidad = 0.0) {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  // Gradiente radial del centro (opaco) al borde (transparente).
+  const grad = g.createRadialGradient(S / 2, S / 2, S * suavidad, S / 2, S / 2, S / 2);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Construye el cielo: un domo esferico (visto por dentro) con un degradado
+// vertical hecho por shader, mas el "astro" del sol (disco + halo) como sprites.
+// El color del degradado y la posicion del astro se actualizan con la hora
+// desde posicionarSolPorHora().
+function construirCielo() {
+  // --- Domo de cielo ---
+  // Esfera grande con normales hacia dentro (side: BackSide) para verla por dentro.
+  const geo = new THREE.SphereGeometry(300, 32, 16);
+  const cc = CONFIG.cielo;
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,       // el cielo nunca tapa a la geometria
+    fog: false,
+    uniforms: {
+      uCenit:     { value: new THREE.Color(cc.cenitDia) },
+      uHorizonte: { value: new THREE.Color(cc.horizonteDia) }
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uCenit;
+      uniform vec3 uHorizonte;
+      varying vec3 vWorldPos;
+      void main() {
+        // h = 0 en el horizonte, 1 en el cenit. Usamos la altura normalizada.
+        float h = clamp(normalize(vWorldPos).y, 0.0, 1.0);
+        // Curva suave para que el degradado no sea lineal (mas cielo arriba).
+        float t = pow(h, 0.55);
+        vec3 col = mix(uHorizonte, uCenit, t);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `
+  });
+  cielo.domo = new THREE.Mesh(geo, mat);
+  cielo.domo.name = 'cielo';
+  cielo.domo.renderOrder = -1;   // el cielo se pinta primero, detras de todo
+  scene.add(cielo.domo);
+
+  // --- Astro del sol (disco + halo), como sprites que siempre miran a camara ---
+  cielo.grupoSol = new THREE.Group();
+
+  // Halo grande y tenue (da la sensacion de brillo/glow sin post-proceso).
+  const haloMat = new THREE.SpriteMaterial({
+    map: texturaRadial(0.0),
+    color: cc.colorSolHalo,
+    transparent: true,
+    opacity: 0.0,                     // la hora ajusta la opacidad
+    depthWrite: false,
+    depthTest: true,                  // los edificios cercanos tapan el sol
+    blending: THREE.AdditiveBlending, // se suma a la luz: efecto de brillo
+    fog: false
+  });
+  cielo.halo = new THREE.Sprite(haloMat);
+  cielo.halo.scale.setScalar(70);
+  cielo.grupoSol.add(cielo.halo);
+
+  // Disco del sol: nucleo brillante mas pequeno.
+  const discoMat = new THREE.SpriteMaterial({
+    map: texturaRadial(0.35),
+    color: cc.colorSolDisco,
+    transparent: true,
+    opacity: 0.95,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    fog: false
+  });
+  cielo.disco = new THREE.Sprite(discoMat);
+  cielo.disco.scale.setScalar(22);
+  cielo.grupoSol.add(cielo.disco);
+
+  scene.add(cielo.grupoSol);
+}
+
 function construirLuces() {
   // Luz ambiental suave para que las sombras no queden negras.
   scene.add(new THREE.HemisphereLight(0xdce8f2, 0x9a8f7f, 1.15));
@@ -189,14 +303,17 @@ function construirLuces() {
   scene.userData.sol = sol;
 }
 
-// Coloca el sol segun la hora del dia y ajusta color de luz y cielo.
+// Coloca el sol segun la hora del dia y ajusta color de luz, cielo y astro.
 // hora en formato 24h (p.ej. 16.5 = 4:30 pm).
 function posicionarSolPorHora(sol, hora) {
   // Mapear 6h..18h a un arco de este (amanecer) a oeste (atardecer).
   const t = THREE.MathUtils.clamp((hora - 6) / 12, 0, 1); // 0..1
   const angulo = t * Math.PI;                              // 0..PI
   const altura = Math.sin(angulo);                         // alto al mediodia
-  sol.position.set(Math.cos(angulo) * 60, 8 + altura * 65, 30);
+  // Direccion del sol (unitaria): la usamos para la luz Y para el astro.
+  const dir = new THREE.Vector3(Math.cos(angulo), 0.12 + altura * 0.95, 0.42).normalize();
+  sol.position.copy(dir).multiplyScalar(90);
+  sol.position.y += 6;
   sol.target.position.set(0, 0, 0);
 
   // Color e intensidad: calido y bajo al amanecer/atardecer, blanco al mediodia.
@@ -208,16 +325,30 @@ function posicionarSolPorHora(sol, hora) {
     0.55 + 0.45 * altura      // menos azul -> mas naranja al atardecer
   );
   sol.color.copy(colorSol);
-  sol.intensity = 0.6 + 1.3 * altura;   // mas tenue cuando el sol esta bajo
+  sol.intensity = 1.1 + 1.9 * altura;   // mas tenue cuando el sol esta bajo
 
-  // Cielo: azul claro al mediodia, anaranjado/gris al atardecer.
-  const cieloDia = new THREE.Color(0xbcd4e8);
-  const cieloTarde = new THREE.Color(0xe7c6a0);
-  const cielo = cieloDia.clone().lerp(cieloTarde, calidez * 0.8);
-  if (scene) {
-    scene.background = cielo;
-    if (scene.fog) scene.fog.color.copy(cielo);
+  // --- Cielo con degradado: interpolar dia <-> tarde segun la calidez ---
+  if (cielo.domo) {
+    const cc = CONFIG.cielo;
+    const cenit = new THREE.Color(cc.cenitDia).lerp(new THREE.Color(cc.cenitTarde), calidez);
+    const horiz = new THREE.Color(cc.horizonteDia).lerp(new THREE.Color(cc.horizonteTarde), calidez);
+    cielo.domo.material.uniforms.uCenit.value.copy(cenit);
+    cielo.domo.material.uniforms.uHorizonte.value.copy(horiz);
+    // La niebla toma el color del horizonte para que todo "case" en la lejania.
+    if (scene.fog) scene.fog.color.copy(horiz);
   }
+
+  // --- Astro del sol (disco + halo): colocarlo en el cielo en esa direccion ---
+  if (cielo.grupoSol) {
+    cielo.grupoSol.position.copy(dir).multiplyScalar(260);
+    // El halo brilla mas cuando el sol esta bajo (atardecer calido).
+    if (cielo.halo) cielo.halo.material.opacity = 0.35 + 0.45 * calidez;
+    // El disco se agranda un poco al atardecer (efecto atmosferico).
+    if (cielo.disco) cielo.disco.scale.setScalar(22 + 10 * calidez);
+  }
+
+  // --- Ventanas: reflejo calido del sol al atardecer ---
+  actualizarVentanas(calidez);
 }
 
 function construirSuelo() {
@@ -229,6 +360,47 @@ function construirSuelo() {
   piso.position.y = -0.02;
   piso.receiveShadow = true;
   scene.add(piso);
+}
+
+// --- Sombras de contacto (oclusion ambiental falsa) ---------------
+// Mancha oscura y difusa a ras de suelo bajo cada objeto. "Ancla" los
+// edificios y arboles al piso y da sensacion de profundidad, muy barato
+// (un plano con textura radial, sin coste de sombra real). Clave en el
+// estilo maqueta/low-poly.
+let _texSombra = null;
+function texturaSombraContacto() {
+  if (_texSombra) return _texSombra;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  grad.addColorStop(0.0, 'rgba(0,0,0,0.55)');   // centro mas oscuro
+  grad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+  grad.addColorStop(1.0, 'rgba(0,0,0,0)');      // borde transparente
+  g.fillStyle = grad;
+  g.fillRect(0, 0, S, S);
+  _texSombra = new THREE.CanvasTexture(c);
+  _texSombra.colorSpace = THREE.SRGBColorSpace;
+  return _texSombra;
+}
+
+// Crea una mancha de sombra de contacto. radioX/radioZ en metros.
+// altura: a que altura flota (por defecto justo sobre el suelo).
+function sombraContacto(x, z, radioX, radioZ = radioX, altura = 0.03) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: texturaSombraContacto(),
+    transparent: true,
+    depthWrite: false,          // no interfiere con el z-buffer
+    opacity: 0.9,
+    fog: true
+  });
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(radioX * 2, radioZ * 2), mat);
+  s.rotation.x = -Math.PI / 2;
+  s.position.set(x, altura, z);
+  s.renderOrder = 1;            // se pinta despues del suelo
+  scene.add(s);
+  return s;
 }
 
 function construirAvenidaYAndenes() {
@@ -280,6 +452,11 @@ function construirEdificios() {
   // Paleta de colores de fachada neutros/calidos para variedad.
   const colores = [0xc9b8a3, 0xb7a894, 0xcdbfae, 0xa89a86, 0xbfae99];
 
+  // Acumuladores de matrices para las VENTANAS y PUERTAS de todos los edificios.
+  // Se instancian una sola vez al final (2 draw calls para toda la ciudad).
+  const matricesVentana = [];
+  const matricesPuerta = [];
+
   manzana.edificios.forEach((e, i) => {
     const altura = e.pisos * PISO;
     const geo = new THREE.BoxGeometry(e.ancho, altura, e.fondo);
@@ -293,6 +470,12 @@ function construirEdificios() {
     edificio.receiveShadow = true;
     edificio.name = 'edificio';
     scene.add(edificio);
+
+    // Sombra de contacto bajo el edificio (un poco mas grande que su base).
+    sombraContacto(e.x, e.z, e.ancho / 2 + 1.2, e.fondo / 2 + 1.2, 0.04);
+
+    // Ventanas y puertas de este edificio -> se acumulan en los arreglos.
+    repartirAberturas(e, altura, matricesVentana, matricesPuerta);
 
     // Cubierta (losa superior) como objeto aparte, con material PROPIO
     // (no compartido) para poder cambiar su color de forma individual.
@@ -314,6 +497,127 @@ function construirEdificios() {
     refs.cubiertas.push({ mesh: cub, esOscura });
     refs.termicas.push(cub);
   });
+
+  // Crear los InstancedMesh de ventanas y puertas con todo lo acumulado.
+  crearVentanasInstanciadas(matricesVentana);
+  crearPuertasInstanciadas(matricesPuerta);
+}
+
+// Calcula las posiciones de ventanas (una rejilla por cada una de las 4 caras)
+// y de puertas (planta baja, solo en la cara que da a la avenida) de un
+// edificio, y las acumula como matrices en los arreglos recibidos.
+function repartirAberturas(e, altura, outVentanas, outPuertas) {
+  const f = CONFIG.fachadas;
+  const PISO = f.alturaPiso;
+  const pisos = Math.max(1, Math.round(altura / PISO));
+
+  // Para cada cara: normal (hacia donde mira), ancho util de la cara, y el eje
+  // horizontal sobre el que se reparten las ventanas.
+  // Caras: +Z, -Z (ancho = e.ancho) y +X, -X (ancho = e.fondo).
+  const caras = [
+    { nx: 0,  nz: 1,  anchoCara: e.ancho, ejeX: 'x', mitadProf: e.fondo / 2 },
+    { nx: 0,  nz: -1, anchoCara: e.ancho, ejeX: 'x', mitadProf: e.fondo / 2 },
+    { nx: 1,  nz: 0,  anchoCara: e.fondo, ejeX: 'z', mitadProf: e.ancho / 2 },
+    { nx: -1, nz: 0,  anchoCara: e.fondo, ejeX: 'z', mitadProf: e.ancho / 2 }
+  ];
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  caras.forEach(cara => {
+    // Cuantas columnas de ventanas caben en el ancho util de esta cara.
+    const util = cara.anchoCara - 2 * f.margenBorde;
+    const cols = Math.max(1, Math.floor(util / f.separacionX));
+    // Centrar la rejilla: posiciones de columna equiespaciadas y centradas en 0.
+    const paso = util / cols;
+    const inicio = -util / 2 + paso / 2;
+
+    // Rotacion del plano de la ventana para que mire segun la normal de la cara.
+    const dir = new THREE.Vector3(cara.nx, 0, cara.nz);
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+
+    // Una fila de ventanas por piso, EMPEZANDO en el piso 1 (la planta baja, piso
+    // 0, se reserva para puerta/vitrina).
+    for (let piso = 1; piso < pisos; piso++) {
+      const y = piso * PISO + PISO / 2;         // centro vertical de la fila
+      if (y + f.ventanaAlto / 2 > altura - 0.3) continue; // no pasar del techo
+      for (let c = 0; c < cols; c++) {
+        const h = inicio + c * paso;            // desplazamiento horizontal
+        // Posicion en el mundo: centro del edificio + offset en la cara + saliente.
+        const px = e.x + (cara.ejeX === 'x' ? h : 0) + cara.nx * (cara.mitadProf + 0.03);
+        const pz = e.z + (cara.ejeX === 'z' ? h : 0) + cara.nz * (cara.mitadProf + 0.03);
+        m.compose(
+          new THREE.Vector3(px, y, pz),
+          q,
+          new THREE.Vector3(f.ventanaAncho, f.ventanaAlto, 1)
+        );
+        outVentanas.push(m.clone());
+      }
+    }
+
+    // Puerta/vitrina en la planta baja: 1 o 2 por cara segun el ancho.
+    const puertas = cols >= 3 ? 2 : 1;
+    for (let d = 0; d < puertas; d++) {
+      const frac = puertas === 1 ? 0 : (d === 0 ? -0.25 : 0.25);
+      const h = frac * util;
+      const px = e.x + (cara.ejeX === 'x' ? h : 0) + cara.nx * (cara.mitadProf + 0.03);
+      const pz = e.z + (cara.ejeX === 'z' ? h : 0) + cara.nz * (cara.mitadProf + 0.03);
+      m.compose(
+        new THREE.Vector3(px, 1.3, pz),          // centro a 1.3 m (puerta de 2.6 m)
+        q,
+        new THREE.Vector3(1.6, 2.6, 1)
+      );
+      outPuertas.push(m.clone());
+    }
+  });
+}
+
+// Crea el InstancedMesh global de ventanas. El color del vidrio se interpola
+// entre "apagado" (dia) y "reflejo calido del sol" (atardecer) desde la hora.
+let _ventanasMesh = null;
+function crearVentanasInstanciadas(matrices) {
+  if (matrices.length === 0) return;
+  const f = CONFIG.fachadas;
+  const geo = new THREE.PlaneGeometry(1, 1);    // se escala por instancia
+  const mat = new THREE.MeshStandardMaterial({
+    color: f.colorVentana,
+    roughness: 0.25,            // vidrio: algo pulido para "atrapar" luz
+    metalness: 0.0,
+    emissive: new THREE.Color(f.colorVentanaSol),
+    emissiveIntensity: 0.0      // la hora la sube al atardecer
+  });
+  const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+  matrices.forEach((mm, i) => inst.setMatrixAt(i, mm));
+  inst.instanceMatrix.needsUpdate = true;
+  inst.name = 'ventanas';
+  scene.add(inst);
+  _ventanasMesh = inst;
+}
+
+// Crea el InstancedMesh global de puertas/vitrinas de planta baja.
+function crearPuertasInstanciadas(matrices) {
+  if (matrices.length === 0) return;
+  const f = CONFIG.fachadas;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const mat = new THREE.MeshStandardMaterial({
+    color: f.colorPuerta,
+    roughness: 0.6,
+    metalness: 0.1
+  });
+  const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+  matrices.forEach((mm, i) => inst.setMatrixAt(i, mm));
+  inst.instanceMatrix.needsUpdate = true;
+  inst.name = 'puertas';
+  scene.add(inst);
+}
+
+// Ajusta el "reflejo del sol" en las ventanas segun la hora: al atardecer
+// (sol bajo) las ventanas brillan calido; al mediodia estan apagadas.
+// 'calidez' va de 0 (mediodia) a 1 (amanecer/atardecer).
+function actualizarVentanas(calidez) {
+  if (!_ventanasMesh) return;
+  _ventanasMesh.material.emissiveIntensity = 0.15 + 0.6 * calidez;
 }
 
 // Arboles con INSTANCING: una sola geometria para troncos y otra para copas,
@@ -340,6 +644,7 @@ function construirArboles(posiciones) {
   copas2.castShadow = true;
 
   const m = new THREE.Matrix4();
+  const sombras = [];
   posiciones.forEach((p, i) => {
     m.makeTranslation(p.x, 1.3, p.z);        // tronco (centro a 1.3 m)
     troncos.setMatrixAt(i, m);
@@ -347,13 +652,85 @@ function construirArboles(posiciones) {
     copas.setMatrixAt(i, m);
     m.makeTranslation(p.x, 5.3, p.z);        // copa superior (mas pequena)
     copas2.setMatrixAt(i, m);
+
+    // Sombra de contacto bajo cada arbol. Va DENTRO del grupo para que se
+    // oculte/aparezca junto con los arboles (importante para los de la solucion).
+    const s = sombraContacto(p.x, p.z, 2.6, 2.6, 0.05);
+    scene.remove(s);        // sombraContacto la agrega a la escena; la movemos al grupo
+    grupo.add(s);
+    sombras.push(s);
   });
   troncos.instanceMatrix.needsUpdate = true;
   copas.instanceMatrix.needsUpdate = true;
   copas2.instanceMatrix.needsUpdate = true;
 
+  // Guardar referencias para poder animar el "crecimiento" (escala 0->1).
+  // Las alturas base (1.3, 3.8, 5.3) se escalan con k para que el arbol
+  // crezca desde el suelo, no desde su centro.
+  grupo.userData.arbol = {
+    posiciones,
+    troncos, copas, copas2, sombras,
+    alturas: [1.3, 3.8, 5.3]
+  };
+
   grupo.add(troncos, copas, copas2);
   return grupo;
+}
+
+// Escala un grupo de arboles con factor k (0 = no existen, 1 = tamano pleno),
+// creciendo desde el suelo. Reaplica las matrices del instancing y ajusta la
+// opacidad de sus sombras de contacto. Se usa en la transicion Hoy->Solucion.
+function escalarArboles(grupo, k) {
+  const a = grupo.userData.arbol;
+  if (!a) return;
+  k = THREE.MathUtils.clamp(k, 0, 1);
+  const m = new THREE.Matrix4();
+  const esc = new THREE.Matrix4();
+  const tr = new THREE.Matrix4();
+  const mallas = [a.troncos, a.copas, a.copas2];
+  a.posiciones.forEach((p, i) => {
+    mallas.forEach((malla, j) => {
+      // El centro de cada parte sube proporcional a k (crece desde y=0).
+      const y = a.alturas[j] * k;
+      esc.makeScale(k, k, k);
+      tr.makeTranslation(p.x, y, p.z);
+      m.multiplyMatrices(tr, esc);
+      malla.setMatrixAt(i, m);
+    });
+  });
+  mallas.forEach(malla => { malla.instanceMatrix.needsUpdate = true; });
+  // Las sombras aparecen con el arbol.
+  a.sombras.forEach(s => { s.material.opacity = 0.9 * k; });
+}
+
+// -------------------------------------------------------------
+//  ANIMACIONES SIMPLES (tweens) para la transicion Hoy<->Solucion
+// -------------------------------------------------------------
+// Lista de animaciones activas. Cada una: { t, dur, onUpdate, onEnd }.
+// Se actualizan en el loop. Sin librerias externas (todo local).
+const animaciones = [];
+
+// Curva suave de entrada/salida (easing) para que el cambio no sea lineal.
+function suave(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
+
+// Lanza una animacion de duracion 'dur' (segundos). onUpdate(t) recibe
+// el progreso suavizado 0..1 cada frame; onEnd() se llama al terminar.
+function animar(dur, onUpdate, onEnd) {
+  animaciones.push({ t: 0, dur, onUpdate, onEnd });
+}
+
+// Avanza todas las animaciones activas (llamado desde el loop).
+function actualizarAnimaciones(dt) {
+  for (let i = animaciones.length - 1; i >= 0; i--) {
+    const a = animaciones[i];
+    a.t += dt;
+    const p = THREE.MathUtils.clamp(a.t / a.dur, 0, 1);
+    a.onUpdate(suave(p));
+    if (p >= 1) {
+      if (a.onEnd) a.onEnd();
+      animaciones.splice(i, 1);
+    }
+  }
 }
 
 // Efecto de AIRE ONDULANTE (calima) sobre el asfalto caliente, solo en 'hoy'.
@@ -407,27 +784,85 @@ function actualizarAire() {
 //  TOGGLE DE ESTADO: 'hoy' <-> 'solucion'
 // =============================================================
 
-// Aplica un estado (hoy/solucion): cambia la geometria que depende del estado
-// (arboles nuevos) y repinta las superficies segun el modo actual.
-function aplicarEstado(estado) {
+// Token para invalidar una transicion en curso si se pulsa el boton otra vez.
+let transicionId = 0;
+
+// Aplica un estado (hoy/solucion). Si 'instantaneo' es false y estamos en modo
+// realista, anima la transicion: las cubiertas y andenes cambian de color
+// gradualmente y los arboles nuevos "crecen". En modo termico o si se fuerza
+// instantaneo, el cambio es seco.
+function aplicarEstado(estado, instantaneo = false) {
   estadoActual = estado;
   const esSolucion = (estado === 'solucion');
 
-  // Arboles nuevos: visibles solo en 'solucion'.
-  if (refs.arbolesSolucion) refs.arbolesSolucion.visible = esSolucion;
-
-  // Aire ondulante: solo en 'hoy' (y modo realista).
-  actualizarAire();
-
-  // Repintar superficies segun el modo de visualizacion actual.
-  refrescarVisual();
-
-  // Actualizar el texto del boton en pantalla.
+  // Actualizar texto del boton y panel de inmediato (no dependen de la animacion).
   const btn = document.getElementById('btn-estado');
   if (btn) btn.textContent = esSolucion ? 'Ver: Con la solucion ✓' : 'Ver: Hoy';
-
-  // Redibujar el panel para reflejar el nuevo escenario al instante.
   if (panel.canvas) dibujarPanel(true);
+
+  // En modo termico o salto forzado: aplicar todo de golpe (sin animacion).
+  if (modoTermico || instantaneo) {
+    if (refs.arbolesSolucion) {
+      refs.arbolesSolucion.visible = esSolucion;
+      escalarArboles(refs.arbolesSolucion, esSolucion ? 1 : 0);
+    }
+    actualizarAire();
+    refrescarVisual();
+    return;
+  }
+
+  // --- Transicion animada (modo realista) ---
+  const miId = ++transicionId;           // invalida transiciones anteriores
+  const DUR = 1.2;                        // segundos
+
+  // Durante la transicion siempre queremos ver los arboles (crecen o encogen).
+  if (refs.arbolesSolucion) refs.arbolesSolucion.visible = true;
+  // El aire se oculta en cuanto vamos hacia la solucion; aparece al volver a hoy.
+  actualizarAire();
+
+  // Colores de inicio y fin para cubiertas y andenes.
+  const c = CONFIG.colores;
+  const colAnden0 = new THREE.Color(esSolucion ? c.andenOscuro : c.andenClaro);
+  const colAnden1 = new THREE.Color(esSolucion ? c.andenClaro  : c.andenOscuro);
+
+  animar(DUR, (t) => {
+    if (miId !== transicionId) return;   // otra transicion tomo el control
+
+    // Arboles: crecen (hoy->solucion) o encogen (solucion->hoy).
+    const k = esSolucion ? t : (1 - t);
+    if (refs.arbolesSolucion) escalarArboles(refs.arbolesSolucion, k);
+
+    // Andenes: interpolar color.
+    refs.andenes.forEach(anden => {
+      anden.material.color.copy(colAnden0).lerp(colAnden1, t);
+    });
+
+    // Cubiertas: interpolar desde su color "hoy" propio hacia blanco frio (o al reves).
+    refs.cubiertas.forEach(({ mesh, esOscura }) => {
+      const hoy = new THREE.Color(esOscura ? c.cubiertaOscura : c.cubiertaLamina);
+      const fria = new THREE.Color(c.cubiertaFria);
+      const desde = esSolucion ? hoy : fria;
+      const hasta = esSolucion ? fria : hoy;
+      mesh.material.color.copy(desde).lerp(hasta, t);
+      // La metalicidad de la lamina se apaga al volverse cubierta fria.
+      if (esSolucion) {
+        mesh.material.metalness = (esOscura ? 0 : 0.3) * (1 - t);
+        mesh.material.roughness = 0.85 + 0.10 * t;
+      } else {
+        mesh.material.metalness = (esOscura ? 0 : 0.3) * t;
+        mesh.material.roughness = 0.95 - 0.10 * t;
+      }
+    });
+  }, () => {
+    if (miId !== transicionId) return;
+    // Al terminar: dejar el estado final limpio y consistente.
+    if (refs.arbolesSolucion) {
+      refs.arbolesSolucion.visible = esSolucion;
+      escalarArboles(refs.arbolesSolucion, esSolucion ? 1 : 0);
+    }
+    refrescarVisual();
+    actualizarAire();
+  });
 }
 
 function alternarEstado() {
@@ -530,6 +965,13 @@ function refrescarVisual() {
 
 function alternarTermico() {
   modoTermico = !modoTermico;
+  // Cancelar cualquier transicion Hoy<->Solucion en curso y dejar los arboles
+  // con la escala final correcta segun el estado actual.
+  transicionId++;
+  if (refs.arbolesSolucion) {
+    refs.arbolesSolucion.visible = (estadoActual === 'solucion');
+    escalarArboles(refs.arbolesSolucion, estadoActual === 'solucion' ? 1 : 0);
+  }
   refrescarVisual();
   const btn = document.getElementById('btn-termico');
   if (btn) btn.textContent = modoTermico ? 'Modo: Termico ✓' : 'Modo: Realista';
@@ -760,6 +1202,7 @@ function leerSuperficieMirada() {
 
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
+  actualizarAnimaciones(dt);   // avanza transiciones Hoy<->Solucion
   moverEscritorio(dt);
   leerSuperficieMirada();
   dibujarPanel();          // redibuja el panel (throttled internamente)

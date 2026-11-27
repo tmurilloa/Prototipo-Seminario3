@@ -67,7 +67,10 @@ await mirar('iter2_hoy_calle', [0, 1.6, 55], [0, 3, -20]);
 
 // --- Cambiar a estado SOLUCION (boton en pantalla) ---
 await page.click('#btn-estado');
-await page.waitForTimeout(500);
+// Capturar la transicion a media animacion (arboles creciendo, cubiertas aclarandose).
+await page.waitForTimeout(550);
+await mirar('iter7_transicion_media', [0, 1.6, 55], [0, 3, -20]);
+await page.waitForTimeout(1100); // esperar a que termine la transicion animada (1.2 s)
 
 await mirar('iter2_sol_aerea', [0, 70, 90], [0, 0, 0]);
 await mirar('iter2_sol_calle', [0, 1.6, 55], [0, 3, -20]);
@@ -82,6 +85,16 @@ await page.click('#btn-estado');
 await page.waitForTimeout(500);
 await mirar('iter3_termico_hoy_aerea', [0, 70, 90], [0, 0, 0]);
 await mirar('iter3_termico_hoy_calle', [0, 1.6, 55], [0, 3, -20]);
+
+// --- Verificacion: el sol NO debe verse a traves de los edificios ---
+// Volver a estado HOY / modo realista y poner el sol bajo (atardecer, lado oeste).
+await page.click('#btn-estado'); // de termico-hoy volvemos... dejamos estado consistente
+await page.waitForTimeout(300);
+await page.evaluate(() => window.__hora && window.__hora(17.5));
+await page.waitForTimeout(300);
+// Camara al este (x=+25) mirando al oeste: el edificio del costado oeste (x=-23)
+// queda entre la camara y el sol del atardecer. El sol debe quedar OCULTO tras el.
+await mirar('iter7_sol_detras_edificio', [25, 8, -16], [-30, 7, -16]);
 
 console.log('\\nERRORES DE CONSOLA:', errores.length ? errores : 'ninguno');
 await browser.close();

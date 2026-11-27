@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-6 completas)
+## 2. Estado actual (iteraciones 1-7 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -46,6 +46,31 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
 6. **Control de hora del día**: deslizador 6-18 h que mueve sol, sombras, color de luz y cielo.
 7. Recorrido: escritorio con WASD + ratón (PointerLockControls); VR con **cámara fija**
    en el centro (sin desplazamiento, para evitar mareo). README y .gitignore listos.
+8. **Fase 7 — Sensación (hecha):**
+   - Cielo con **degradado** (domo esférico con shader) que cambia de día (azul) a
+     atardecer (naranja/violeta) según la hora. Colores en `CONFIG.cielo`.
+   - **Sol visible**: disco + halo (glow) con sprites aditivos, siguen la hora. Sin
+     post-proceso (no rompe el estéreo de WebXR).
+   - **Tono cálido**: `ACESFilmicToneMapping` + exposición 1.15 en el renderer.
+   - **Sombras de contacto** (manchas suaves a ras de suelo) bajo edificios y árboles,
+     baratas, dan profundidad. Función `sombraContacto`.
+   - **Transición animada Hoy↔Solución** (~1.2 s): cubiertas y andenes cambian de color
+     gradualmente y los árboles de la solución "crecen" (escala 0→1 vía instancing).
+     Sistema de tweens propio (`animar`, `actualizarAnimaciones`). En modo térmico el
+     cambio es seco. Se puede re-pulsar a mitad (token `transicionId`).
+   - FIX: el disco/halo del sol usaban `depthTest:false` y se veían a través de los
+     edificios. Ahora `depthTest:true` + domo con `renderOrder=-1` y `depthWrite:false`:
+     el sol se ve sobre el cielo pero los edificios lo tapan.
+9. **Fase 8 — Assets por código (EN CURSO, Camino A = sin archivos externos):**
+   - HECHO: **fachadas con ventanas**. Rejilla de ventanas en las 4 caras de cada
+     edificio + puertas/vitrinas en planta baja, todo con **instancing global**
+     (`crearVentanasInstanciadas`, `crearPuertasInstanciadas`, `repartirAberturas`).
+     Las ventanas reflejan el sol (emisivo cálido) al atardecer vía `actualizarVentanas`.
+     Parámetros en `CONFIG.fachadas`. Barato: 2 draw calls para toda la ciudad.
+   - PENDIENTE (Camino A): suelo/andenes con más detalle, mobiliario urbano (postes,
+     bancas), césped/jardineras en "solución", árboles con más variación.
+   - Si el equipo ve que falta, pasar a Camino B (modelos .glb externos low-poly, p.ej.
+     Kenney / Quaternius; requiere copiar GLTFLoader a libs/ y gestionar licencias).
 
 ---
 
@@ -64,9 +89,12 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
   *instancing* para árboles, sombras baratas (mapa 1024, se puede bajar a 512 si hace
   falta), sin texturas grandes. Mide el peaje de cada mejora; si baja de 72 fps,
   simplifica o avísale al usuario.
-- **Estilo visual: PENDIENTE DE DECISIÓN DEL EQUIPO.** El agente recomendó estilo
-  "estilizado / maqueta" (low-poly cuidado) sobre "semi-realista" para la muestra. No
-  avances en arte pesado hasta que el usuario confirme el estilo.
+- **Estilo visual: ESTILIZADO / MAQUETA low-poly (DECIDIDO por el equipo).** Se irá
+  ajustando a medida que se ve cómo queda. No metas arte pesado ni realismo fotográfico.
+- **Post-proceso (decisión Fase 7):** NO se usa `EffectComposer`/`UnrealBloomPass`. Rompe
+  el render estéreo de WebXR (imagen partida en gafas) y cuesta fps. En su lugar: tono
+  cálido con `ACESFilmicToneMapping` + exposición, y "glow" del sol con un sprite. Todo
+  funciona igual en escritorio y en VR, y respeta "todo local" y los 72 fps.
 
 ---
 
@@ -86,10 +114,15 @@ README.md             Cómo correr local y publicar en HTTPS.
 Funciones clave en `src/main.js` (nombres reales):
 - `init()` — arranca todo; al final define `window.__debug(pos,lookAt)` y `window.__hora(h)`
   SOLO para la herramienta de capturas (no afectan el uso normal).
-- Construcción: `construirLuces`, `posicionarSolPorHora`, `construirSuelo`,
+- Construcción: `construirCielo` (domo degradado + sol), `construirLuces`,
+  `posicionarSolPorHora` (mueve sol, cielo y astro según la hora), `construirSuelo`,
   `construirAvenidaYAndenes`, `construirEdificios`, `construirArboles`, `construirAire`.
-- Estado/modo: `aplicarEstado`, `alternarEstado`, `tempDeSuperficie`, `colorInferno`,
-  `pintarTermico`, `pintarRealista`, `refrescarVisual`, `alternarTermico`, `actualizarAire`.
+- Cielo/sol: `texturaRadial` (glow), `sombraContacto` + `texturaSombraContacto`.
+- Animación: `animar`, `actualizarAnimaciones`, `suave` (easing), `escalarArboles`
+  (crecimiento de árboles por instancing). Token `transicionId` cancela transiciones.
+- Estado/modo: `aplicarEstado(estado, instantaneo)` (anima o salta), `alternarEstado`,
+  `tempDeSuperficie`, `colorInferno`, `pintarTermico`, `pintarRealista`, `refrescarVisual`,
+  `alternarTermico`, `actualizarAire`.
 - Hora: `cambiarHora`.
 - VR: `configurarMandosVR` (selectstart -> estado; squeezestart -> térmico).
 - Panel: `crearPanel`, `dibujarPanel` (dibuja en canvas 2D; throttle ~4 Hz).
@@ -131,10 +164,8 @@ siempre "ERRORES DE CONSOLA: ninguno".
 Cada fase es independiente y deja el prototipo usable. El usuario decide por cuál seguir.
 Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
 
-- **Fase 7 — Sensación (solo código):** cielo con degradado y sol visible; iluminación
-  más rica + post-proceso sutil (tono cálido, antialias, bloom leve); sombras de contacto;
-  **transición animada Hoy→Solución** (cubiertas que se aclaran, árboles que crecen).
-  Es el mayor salto de percepción por menos trabajo. *(Nada del usuario.)*
+- **Fase 7 — Sensación (solo código): ✅ HECHA.** Cielo con degradado + sol visible,
+  tono cálido (ACES), sombras de contacto, transición animada Hoy→Solución. Ver sección 2.
 
 - **Fase 8 — Assets con más detalle:** árboles .glb gratuitos con instancing; edificios con
   fachadas (ventanas, puertas, variación) y texturas ligeras; suelo con textura; mobiliario
