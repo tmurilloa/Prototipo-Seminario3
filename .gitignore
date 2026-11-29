@@ -2,10 +2,13 @@
 # (tools/captura.mjs con Playwright). NO hacen falta para correr el prototipo.
 node_modules/
 
-# Assets .glb de Kenney aun NO integrados en la escena (Fase 8 pendiente).
-# Se excluyen por ahora para no subir ~9 MB de modelos sin usar a GitHub Pages.
-# Cuando se integren, quitar esta linea y subir SOLO los modelos usados.
-assets/
+# NOTA: assets/ SI se publica (contiene los 14 .glb de naturaleza en uso:
+# arboles, arbustos, flores, pasto). Son ligeros (~170 KB en total).
+
+# Respaldo del trabajo de edificios .glb (en pausa) + sus modelos .glb.
+# Interno, no se publica. Si se retoman (editando el techo en Blender),
+# los modelos estan en _guardado-glb-edificios/assets-edificios/.
+_guardado-glb-edificios/
 
 # Archivos del sistema
 .DS_Store

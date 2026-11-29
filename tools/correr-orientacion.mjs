@@ -1,0 +1,11 @@
+import { chromium } from 'playwright';
+const modelo = process.argv[2] || '../assets/edificios/building-l.glb';
+const nombre = process.argv[3] || 'orientacion';
+const browser = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 980, height: 500 } });
+await page.goto('http://localhost:8099/tools/_orientacion.html?m=' + encodeURIComponent(modelo), { waitUntil: 'networkidle' });
+await page.waitForFunction(() => document.title === 'LISTO', { timeout: 15000 }).catch(()=>{});
+await page.waitForTimeout(300);
+await page.screenshot({ path: `/tmp/${nombre}.png` });
+console.log('listo', nombre);
+await browser.close();

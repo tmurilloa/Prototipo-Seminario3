@@ -50,7 +50,7 @@ export const CONFIG = {
   // Ambiente / escena
   // -----------------------------------------------------------
   escena: {
-    horaInicial: 16.5,       // hora del dia (24h). 16.5 = 4:30 pm, luz de tarde
+    horaInicial: 12.0,       // hora del dia (24h). 12 = mediodia (sol alto, sin contraluz)
     camaraAlturaOjos: 1.6,   // m  altura de los ojos (de pie)
     movimientoEscritorio: true  // WASD en escritorio. Poner false para bloquear.
   },
@@ -84,7 +84,7 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
-  // Fachadas de los edificios (Fase 8, detalle por codigo, estilo maqueta).
+  // Fachadas de los edificios (detalle por codigo, estilo maqueta).
   // Rejilla de ventanas en las 4 caras + planta baja distinta. Todo barato
   // (instancing). Ajustable sin tocar codigo.
   // -----------------------------------------------------------
@@ -98,5 +98,59 @@ export const CONFIG = {
     colorVentanaSol: 0xffe6b0,  // reflejo calido del sol (al atardecer)
     colorMarco:      0x6b6358,  // marco/alfeizar
     colorPuerta:     0x3a342c    // puerta / vitrina a nivel de calle
+  },
+
+  // -----------------------------------------------------------
+  // (EN PAUSA) Edificios .glb de Kenney. Se dejaron de usar porque el techo y
+  // las paredes comparten una sola malla/textura y daban problemas. El respaldo
+  // del codigo esta en _guardado-glb-edificios/. Para retomarlo, ver ese LEEME.
+  // -----------------------------------------------------------
+
+  // -----------------------------------------------------------
+  // Arboles .glb (Kenney Nature Kit, CC0). Se reparten al azar entre los
+  // tipos de la lista, con variacion de tamano y giro para que no haya dos
+  // iguales. Se cargan con instancing (una instancia por tipo) por rendimiento.
+  // -----------------------------------------------------------
+  arboles: {
+    carpeta: './assets/naturaleza/',
+    // Tipos a mezclar (sin extension). Mezcla aleatoria entre ellos. Para dar
+    // MAS peso a un tipo, se repite en la lista (aqui tree_detailed sale mas).
+    tipos: ['tree_detailed', 'tree_detailed', 'tree_detailed', 'tree_oak', 'tree_fat'],
+    alturaBase: 6.5,      // m  altura objetivo del arbol (se escala a esto)
+    variacionAltura: 0.15 // +-15% de tamano aleatorio por arbol
+  },
+
+  // -----------------------------------------------------------
+  // Vegetacion EXTRA que aparece SOLO en la solucion (arbustos, flores, pasto),
+  // para reforzar el contraste "mas verde = menos calor". Modelos .glb de
+  // Kenney Nature Kit (CC0). Se instancian y crecen en la transicion.
+  // -----------------------------------------------------------
+  vegetacion: {
+    carpeta: './assets/naturaleza/',
+    arbustos: {
+      tipos: ['plant_bushDetailed', 'plant_bush', 'plant_bushLarge'],
+      alturaBase: 0.9,        // m  alto objetivo del arbusto
+      porArbol: 3,            // cuantos arbustos alrededor de cada arbol
+      radio: 2.2              // m  a que distancia del tronco se reparten
+    },
+    flores: {
+      tipos: ['flower_purpleA', 'flower_redA', 'flower_yellowA',
+              'flower_purpleB', 'flower_redB', 'flower_yellowB'],
+      alturaBase: 0.5,        // m  alto objetivo de la flor
+      porArbol: 4             // cuantas flores cerca de cada arbol
+    },
+    pasto: {
+      tipos: ['grass', 'grass_large'],
+      alturaBase: 0.6,        // m  alto objetivo del pasto
+      cantidad: 60            // matas de pasto repartidas por los andenes
+    },
+    // Franja de cesped continua bajo cada hilera de arboles, que senaliza el
+    // "corredor verde". Un plano verde a lo largo del anden (x = +-centroX).
+    franja: {
+      color: 0x4e7a3a,   // verde cesped
+      ancho: 3.2,        // m  ancho de la franja (a lo ancho del anden)
+      centroX: 10,       // m  posicion en x (coincide con la hilera de arboles)
+      margenLargo: 6     // m  cuanto se acorta respecto al largo de la avenida
+    }
   }
 };

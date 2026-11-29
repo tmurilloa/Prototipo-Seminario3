@@ -17,15 +17,15 @@
   },
 
   "edificios": [
-    { "_nota": "costado oeste, norte a sur", "x": -23, "z": -42, "ancho": 16, "fondo": 22, "pisos": 5 },
-    { "x": -23, "z": -16, "ancho": 16, "fondo": 20, "pisos": 8 },
-    { "x": -23, "z": 8,   "ancho": 16, "fondo": 22, "pisos": 3 },
-    { "x": -23, "z": 34,  "ancho": 16, "fondo": 24, "pisos": 6 },
+    { "_nota": "costado oeste, norte a sur", "x": -23, "z": -34, "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x+" },
+    { "x": -23, "z": -11, "ancho": 16, "fondo": 22, "pisos": 8, "frente": "x+" },
+    { "x": -23, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 3, "frente": "x+" },
+    { "x": -23, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 6, "frente": "x+" },
 
-    { "_nota": "costado este, norte a sur", "x": 23, "z": -40, "ancho": 16, "fondo": 24, "pisos": 4 },
-    { "x": 23, "z": -14, "ancho": 16, "fondo": 20, "pisos": 7 },
-    { "x": 23, "z": 10,  "ancho": 16, "fondo": 22, "pisos": 2 },
-    { "x": 23, "z": 36,  "ancho": 16, "fondo": 22, "pisos": 5 }
+    { "_nota": "costado este, norte a sur", "x": 23, "z": -34, "ancho": 16, "fondo": 22, "pisos": 4, "frente": "x-" },
+    { "x": 23, "z": -11, "ancho": 16, "fondo": 22, "pisos": 7, "frente": "x-" },
+    { "x": 23, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 2, "frente": "x-" },
+    { "x": 23, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x-" }
   ],
 
   "arboles": {
@@ -38,12 +38,19 @@
   },
 
   "arboles_solucion": {
-    "_descripcion": "Arboles NUEVOS que aparecen solo en el modo 'Con la solucion'. Ilustrativos: una muestra de los 120 arboles de sombra del proyecto (no caben 120 en esta manzana de prueba). Centrados en el anden (x +-10).",
+    "_descripcion": "Arboles NUEVOS que aparecen solo en el modo 'Con la solucion'. Ilustrativos: una muestra de los 120 arboles de sombra del proyecto. Centrados en el anden (x +-10), repartidos cada ~6 m para que queden densos sin traslaparse.",
     "posiciones": [
-      { "x": -10, "z": -42 }, { "x": -10, "z": -18 }, { "x": -10, "z": -6 },
-      { "x": -10, "z": 16 }, { "x": -10, "z": 40 },
-      { "x": 10, "z": -38 }, { "x": 10, "z": -26 }, { "x": 10, "z": -14 },
-      { "x": 10, "z": 18 }, { "x": 10, "z": 30 }, { "x": 10, "z": 42 }
+      { "x": -10, "z": -44 }, { "x": -10, "z": -38 }, { "x": -10, "z": -32 },
+      { "x": -10, "z": -26 }, { "x": -10, "z": -20 }, { "x": -10, "z": -14 },
+      { "x": -10, "z": -8 },  { "x": -10, "z": -2 },  { "x": -10, "z": 4 },
+      { "x": -10, "z": 10 },  { "x": -10, "z": 16 },  { "x": -10, "z": 22 },
+      { "x": -10, "z": 28 },  { "x": -10, "z": 34 },  { "x": -10, "z": 40 },
+
+      { "x": 10, "z": -44 },  { "x": 10, "z": -38 },  { "x": 10, "z": -32 },
+      { "x": 10, "z": -26 },  { "x": 10, "z": -20 },  { "x": 10, "z": -14 },
+      { "x": 10, "z": -8 },   { "x": 10, "z": -2 },   { "x": 10, "z": 4 },
+      { "x": 10, "z": 10 },   { "x": 10, "z": 16 },   { "x": 10, "z": 22 },
+      { "x": 10, "z": 28 },   { "x": 10, "z": 34 },   { "x": 10, "z": 40 }
     ]
   }
 }

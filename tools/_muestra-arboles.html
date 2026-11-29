@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>muestra arboles</title>
+<style>body{margin:0}</style>
+<script type="importmap">
+{ "imports": { "three": "../libs/three/three.module.js", "three/addons/": "../libs/three/addons/" } }
+</script></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// Lista de arboles a mostrar en fila, de izquierda a derecha.
+const ARBOLES = (new URLSearchParams(location.search).get('a') ||
+  'tree_detailed,tree_oak,tree_default,tree_fat,tree_tall,tree_simple,tree_plateau,tree_blocks'
+).split(',');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(1400, 420);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xbcd4e8);
+scene.add(new THREE.HemisphereLight(0xdce8f2, 0x9a8f7f, 1.6));
+const dl = new THREE.DirectionalLight(0xffd9a0, 2); dl.position.set(6,12,8); scene.add(dl);
+
+// Suelo
+const piso = new THREE.Mesh(new THREE.PlaneGeometry(200,200),
+  new THREE.MeshStandardMaterial({color:0x9a9589, roughness:1}));
+piso.rotation.x = -Math.PI/2; scene.add(piso);
+
+const camera = new THREE.PerspectiveCamera(45, 1400/420, 0.1, 200);
+
+// Etiquetas: dibujamos el nombre en un canvas-sprite sobre cada arbol.
+function etiqueta(texto, x) {
+  const c = document.createElement('canvas'); c.width=256; c.height=64;
+  const g = c.getContext('2d');
+  g.fillStyle='rgba(0,0,0,0.6)'; g.fillRect(0,0,256,64);
+  g.fillStyle='#fff'; g.font='bold 26px system-ui'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillText(texto, 128, 32);
+  const t = new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({map:t, transparent:true}));
+  s.position.set(x, 6.5, 0); s.scale.set(4,1,1); scene.add(s);
+}
+
+const loader = new GLTFLoader();
+const sep = 6;                      // separacion entre arboles
+const x0 = -(ARBOLES.length-1)*sep/2;
+
+let pendientes = ARBOLES.length;
+ARBOLES.forEach((nombre, i) => {
+  const x = x0 + i*sep;
+  etiqueta(nombre, x);
+  loader.load('../assets/naturaleza/' + nombre + '.glb', (gltf) => {
+    const m = gltf.scene;
+    // Escalar a ~4 m de alto (como un arbol real pequeno de la escena).
+    const box = new THREE.Box3().setFromObject(m);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const s = 4 / (size.y || 1);
+    m.scale.setScalar(s);
+    const box2 = new THREE.Box3().setFromObject(m);
+    m.position.set(x, -box2.min.y, 0);
+    m.traverse(o => { if(o.isMesh){ o.castShadow=true; } });
+    scene.add(m);
+    if (--pendientes === 0) render();
+  }, undefined, () => { if(--pendientes===0) render(); });
+});
+
+function render() {
+  const ancho = ARBOLES.length * sep;
+  camera.position.set(0, 3.0, ancho*0.42 + 4);
+  camera.lookAt(0, 2.3, 0);
+  renderer.render(scene, camera);
+  document.title = 'LISTO';
+}
+setTimeout(() => { if(document.title!=='LISTO') render(); }, 5000);
+</script>
+</body></html>

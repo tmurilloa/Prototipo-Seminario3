@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><title>orientacion</title>
+<style>body{margin:0;background:#888}</style>
+<script type="importmap">
+{ "imports": { "three": "../libs/three/three.module.js", "three/addons/": "../libs/three/addons/" } }
+</script></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const ruta = new URLSearchParams(location.search).get('m') || '../assets/edificios/building-l.glb';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(960, 480);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x99a0a8);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2));
+const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(5,10,7); scene.add(dl);
+
+// Dos camaras: una mirando desde +Z y otra desde -Z, lado a lado.
+const camPos = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+const camNeg = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+
+const loader = new GLTFLoader();
+loader.load(ruta, (gltf) => {
+  const m = gltf.scene;
+  const box = new THREE.Box3().setFromObject(m);
+  const size = new THREE.Vector3(); box.getSize(size);
+  const c = new THREE.Vector3(); box.getCenter(c);
+  const d = Math.max(size.x, size.y, size.z) * 1.6;
+
+  camPos.position.set(c.x, c.y, c.z + d); camPos.lookAt(c); // mira cara +Z
+  camNeg.position.set(c.x, c.y, c.z - d); camNeg.lookAt(c); // mira cara -Z
+
+  renderer.setScissorTest(true);
+  // Izquierda: vista de la cara +Z
+  renderer.setViewport(0,0,480,480); renderer.setScissor(0,0,480,480);
+  renderer.render(scene.add(m) && scene, camPos);
+  // Derecha: vista de la cara -Z
+  renderer.setViewport(480,0,480,480); renderer.setScissor(480,0,480,480);
+  renderer.render(scene, camNeg);
+
+  document.title = 'LISTO';
+});
+</script>
+</body></html>

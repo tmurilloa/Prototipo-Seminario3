@@ -22,7 +22,21 @@ page.on('console', m => { if (m.type() === 'error') errores.push(m.text()); });
 page.on('pageerror', e => errores.push('PAGEERROR: ' + e.message));
 
 await page.goto(URL, { waitUntil: 'networkidle' });
-await page.waitForTimeout(2500); // dejar que cargue JSON y construya la escena
+await page.waitForTimeout(3500); // dejar que cargue JSON, modelos .glb y construya la escena
+
+// Medir fps aproximado durante ~2 s. OJO: en headless con WebGL por software
+// NO equivale al fps de las gafas; solo sirve como senal relativa (si cae muy
+// bajo, hay un problema de geometria/draw calls que revisar).
+const fps = await page.evaluate(() => new Promise(res => {
+  let frames = 0; const t0 = performance.now();
+  function tick() {
+    frames++;
+    if (performance.now() - t0 < 2000) requestAnimationFrame(tick);
+    else res(Math.round(frames / ((performance.now() - t0) / 1000)));
+  }
+  requestAnimationFrame(tick);
+}));
+console.log('FPS aprox (headless software, NO es el de las gafas):', fps);
 
 // Oculta la capa de "clic para mirar" para ver la escena limpia.
 await page.evaluate(() => {

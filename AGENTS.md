@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-7 completas)
+## 2. Estado actual (iteraciones 1-8 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -61,16 +61,42 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
    - FIX: el disco/halo del sol usaban `depthTest:false` y se veían a través de los
      edificios. Ahora `depthTest:true` + domo con `renderOrder=-1` y `depthWrite:false`:
      el sol se ve sobre el cielo pero los edificios lo tapan.
-9. **Fase 8 — Assets por código (EN CURSO, Camino A = sin archivos externos):**
-   - HECHO: **fachadas con ventanas**. Rejilla de ventanas en las 4 caras de cada
-     edificio + puertas/vitrinas en planta baja, todo con **instancing global**
-     (`crearVentanasInstanciadas`, `crearPuertasInstanciadas`, `repartirAberturas`).
-     Las ventanas reflejan el sol (emisivo cálido) al atardecer vía `actualizarVentanas`.
-     Parámetros en `CONFIG.fachadas`. Barato: 2 draw calls para toda la ciudad.
-   - PENDIENTE (Camino A): suelo/andenes con más detalle, mobiliario urbano (postes,
-     bancas), césped/jardineras en "solución", árboles con más variación.
-   - Si el equipo ve que falta, pasar a Camino B (modelos .glb externos low-poly, p.ej.
-     Kenney / Quaternius; requiere copiar GLTFLoader a libs/ y gestionar licencias).
+9. **Fase 8 — Assets (estado actual):**
+   - **Edificios: por código** (cajas con fachadas de ventanas instanciadas +
+     cubierta propia). Se intentó usar modelos .glb de Kenney pero se **pausó**: el
+     techo y las paredes comparten una sola malla/textura (atlas), así que no se
+     puede recolorear solo el techo para la cubierta fría. El trabajo .glb de
+     edificios (código + modelos) está guardado en `_guardado-glb-edificios/`
+     (ignorado por git). Para retomarlo haría falta separar el techo en Blender.
+   - **Árboles: modelos .glb** (Kenney Nature Kit, CC0) con **instancing**. Mezcla
+     aleatoria ponderada de `tree_detailed` (×3), `tree_oak`, `tree_fat`, con tamaño
+     y giro variables. Carga en `precargarNaturaleza`; construcción en
+     `construirArboles`; crecimiento animado en `escalarArboles`. Config en
+     `CONFIG.arboles`. Los de "solución" se filtran para no traslapar con los de
+     "Hoy" (`filtrarPosicionesLejos`).
+   - **Vegetación extra SOLO en solución** (refuerza el contraste): arbustos y flores
+     alrededor de cada árbol, pasto por los andenes, y una **franja de césped
+     continua** (corredor verde) bajo cada hilera. Todo .glb instanciado, aparece y
+     crece en la transición. Se **oculta en modo térmico** (no tiene temperatura).
+     Función `construirVegetacionExtra`; config en `CONFIG.vegetacion`.
+   - `GLTFLoader` copiado a `libs/three/addons/loaders/` (+ `utils/BufferGeometryUtils.js`),
+     para mantener "todo local".
+   - **Hora inicial = mediodía (12:00)** para evitar el contraluz que oscurecía el
+     follaje al atardecer (`CONFIG.escena.horaInicial` y el slider del index.html).
+   - `assets/` quedó con SOLO los 14 .glb en uso (~170 KB). El resto de los packs de
+     Kenney se borró. `assets/` SÍ se publica (hace falta para GitHub Pages / gafas).
+
+---
+
+## 2b. Herramientas internas nuevas (tools/, no se publican)
+
+- `tools/captura.mjs` — capturas headless; ahora mide **fps aproximado** (ojo: con
+  WebGL por software NO equivale al fps de las gafas, solo señal relativa).
+- `tools/inspeccionar-glb.mjs` + `correr-inspeccion.mjs` — inspeccionan un .glb
+  (mallas, materiales, tamaño) vía navegador headless.
+- `tools/_muestra-arboles.html` + `correr-muestra.mjs` — render comparativo de árboles.
+- `tools/_orientacion.html` + `correr-orientacion.mjs` — ver hacia dónde mira un edificio.
+- Los `_*.html` y los `correr-*.mjs` son de depuración; se pueden borrar sin afectar la demo.
 
 ---
 
@@ -102,34 +128,45 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
 ```
 index.html            Interfaz (botones, deslizador, HUD, mirilla, leyenda) + import map.
-src/main.js           Todo el código de la escena (~780 líneas, comentado).
-data/manzana.json     Geometría ILUSTRATIVA. Reemplazable por la manzana real.
-data/config.js        CONFIG: proyecto (cifras), temperaturas, escena, colores.
-libs/three/           Copia local de three.module.js + addons (PointerLockControls, VRButton).
-tools/captura.mjs     Herramienta interna de auto-revisión (Playwright headless). NO se publica.
+src/main.js           Todo el código de la escena (~1200 líneas, comentado).
+data/manzana.json     Geometría ILUSTRATIVA (avenida, andenes, edificios, árboles).
+data/config.js        CONFIG: proyecto, temperaturas, escena, colores, cielo, fachadas,
+                      arboles (.glb), vegetacion (.glb). Todo editable sin tocar código.
+libs/three/           Copia local de three.module.js + addons (PointerLockControls,
+                      VRButton, GLTFLoader, utils/BufferGeometryUtils).
+assets/naturaleza/    Los 14 .glb en uso (árboles, arbustos, flores, pasto). SE PUBLICA.
+tools/                Herramientas internas (capturas, inspección .glb). NO se publican.
 README.md             Cómo correr local y publicar en HTTPS.
-.gitignore            Excluye node_modules (solo sirve para la herramienta de capturas).
+.gitignore            Excluye node_modules y _guardado-glb-edificios/ (respaldo en pausa).
+_guardado-glb-edificios/  Respaldo (ignorado): código + modelos .glb de edificios en pausa.
 ```
 
 Funciones clave en `src/main.js` (nombres reales):
-- `init()` — arranca todo; al final define `window.__debug(pos,lookAt)` y `window.__hora(h)`
-  SOLO para la herramienta de capturas (no afectan el uso normal).
+- `init()` — arranca todo (async: espera modelos .glb); al final define
+  `window.__debug(pos,lookAt)` y `window.__hora(h)` SOLO para la herramienta de capturas.
 - Construcción: `construirCielo` (domo degradado + sol), `construirLuces`,
   `posicionarSolPorHora` (mueve sol, cielo y astro según la hora), `construirSuelo`,
-  `construirAvenidaYAndenes`, `construirEdificios`, `construirArboles`, `construirAire`.
+  `construirAvenidaYAndenes`, `construirEdificios` (cajas + fachadas por código),
+  `construirAire`.
 - Cielo/sol: `texturaRadial` (glow), `sombraContacto` + `texturaSombraContacto`.
+- Fachadas por código: `repartirAberturas`, `crearVentanasInstanciadas`,
+  `crearPuertasInstanciadas`, `actualizarVentanas`.
+- Naturaleza .glb: `precargarNaturaleza` (carga árboles+vegetación al Map
+  `plantillasArbol`), `construirArboles` (mezcla ponderada por tipo),
+  `construirVegetacionExtra` (arbustos/flores/pasto/franja), `itemAzar`,
+  `filtrarPosicionesLejos`, `construirArbolesRespaldo` (si fallan los .glb).
 - Animación: `animar`, `actualizarAnimaciones`, `suave` (easing), `escalarArboles`
-  (crecimiento de árboles por instancing). Token `transicionId` cancela transiciones.
-- Estado/modo: `aplicarEstado(estado, instantaneo)` (anima o salta), `alternarEstado`,
-  `tempDeSuperficie`, `colorInferno`, `pintarTermico`, `pintarRealista`, `refrescarVisual`,
-  `alternarTermico`, `actualizarAire`.
+  (crecimiento por instancing; también anima la franja de césped por opacidad).
+  Token `transicionId` cancela transiciones.
+- Estado/modo: `aplicarEstado(estado, instantaneo)` (anima o salta; maneja árboles
+  Y vegetación), `alternarEstado`, `tempDeSuperficie`, `colorInferno`, `pintarTermico`,
+  `pintarRealista`, `refrescarVisual`, `alternarTermico`, `actualizarAire`.
 - Hora: `cambiarHora`.
 - VR: `configurarMandosVR` (selectstart -> estado; squeezestart -> térmico).
 - Panel: `crearPanel`, `dibujarPanel` (dibuja en canvas 2D; throttle ~4 Hz).
 - Bucle: `loop` (usa `renderer.setAnimationLoop`, requerido por WebXR).
-- Objeto `refs` guarda referencias a cubiertas, andenes, arbolesSolucion, termicas, aire.
-- Cada cubierta y andén tiene **material propio** (no compartido) para poder recolorearlos
-  individualmente. Las superficies con temperatura llevan `userData.tipoTermico`.
+- Objeto `refs` guarda: cubiertas, andenes, arbolesSolucion, vegetacionSolucion,
+  termicas, aire. Las superficies con temperatura llevan `userData.tipoTermico`.
 
 ---
 
@@ -167,9 +204,11 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
 - **Fase 7 — Sensación (solo código): ✅ HECHA.** Cielo con degradado + sol visible,
   tono cálido (ACES), sombras de contacto, transición animada Hoy→Solución. Ver sección 2.
 
-- **Fase 8 — Assets con más detalle:** árboles .glb gratuitos con instancing; edificios con
-  fachadas (ventanas, puertas, variación) y texturas ligeras; suelo con textura; mobiliario
-  urbano; césped/jardineras en "solución". *(Opcional: 1-2 imágenes de referencia de estilo.)*
+- **Fase 8 — Assets con más detalle: ✅ MAYORMENTE HECHA.** Árboles .glb (Kenney, CC0)
+  con instancing y mezcla de tipos; vegetación extra en "solución" (arbustos, flores,
+  pasto, franja de corredor verde). Edificios siguen por código con fachadas de ventanas
+  (los .glb de edificios se pausaron, ver sección 2). PENDIENTE opcional: vehículos
+  (falta bajar un Car Kit de Kenney), suelo con textura, mobiliario urbano.
 
 - **Fase 9 — Mejorar el modo térmico:** degradado continuo real en vez de teñir el material;
   bordes difusos entre zonas; transición animada al entrar/salir. *(Nada del usuario.)*

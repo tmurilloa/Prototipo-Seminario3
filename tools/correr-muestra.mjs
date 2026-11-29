@@ -1,0 +1,12 @@
+import { chromium } from 'playwright';
+const arboles = process.argv[2] || '';
+const nombre = process.argv[3] || 'muestra_arboles';
+const url = 'http://localhost:8099/tools/_muestra-arboles.html' + (arboles ? '?a=' + encodeURIComponent(arboles) : '');
+const browser = await chromium.launch({ args: ['--use-gl=angle','--use-angle=swiftshader','--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1400, height: 420 } });
+await page.goto(url, { waitUntil: 'networkidle' });
+await page.waitForFunction(() => document.title === 'LISTO', { timeout: 15000 }).catch(()=>{});
+await page.waitForTimeout(400);
+await page.screenshot({ path: `/tmp/${nombre}.png` });
+console.log('listo', nombre);
+await browser.close();

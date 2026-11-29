@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CONFIG } from '../data/config.js';
 
 // ---- Estado global simple -----------------------------------
@@ -56,6 +57,7 @@ const refs = {
   cubiertas: [],        // { mesh, esOscura } cada cubierta de edificio
   andenes: [],          // mallas de los andenes
   arbolesSolucion: null, // grupo con los arboles nuevos (oculto en 'hoy')
+  vegetacionSolucion: null, // grupo con arbustos/flores/pasto (solo en 'solucion')
   termicas: [],         // todas las mallas con temperatura (asfalto, andenes, cubiertas)
   aire: null           // plano con el efecto de aire ondulante sobre el asfalto
 };
@@ -129,15 +131,34 @@ async function init() {
   construirAvenidaYAndenes();
   construirEdificios();
 
+  // Precargar los modelos .glb de arbol Y de vegetacion extra (una vez).
+  await precargarNaturaleza();
+
   // Arboles de HOY (siempre visibles).
   const arbolesHoy = construirArboles(manzana.arboles.posiciones);
   scene.add(arbolesHoy);
 
   // Arboles NUEVOS de la solucion (visibles solo en estado 'solucion').
-  refs.arbolesSolucion = construirArboles(manzana.arboles_solucion.posiciones);
+  // Se descartan las posiciones que caigan demasiado cerca de un arbol de HOY,
+  // para que al activar la solucion no se traslapen con los existentes.
+  const posSolucion = filtrarPosicionesLejos(
+    manzana.arboles_solucion.posiciones,
+    manzana.arboles.posiciones,
+    5.0   // distancia minima (m) a un arbol de hoy
+  );
+  refs.arbolesSolucion = construirArboles(posSolucion);
   refs.arbolesSolucion.visible = false;
   escalarArboles(refs.arbolesSolucion, 0); // empiezan "sin crecer" para la transicion
   scene.add(refs.arbolesSolucion);
+
+  // Vegetacion EXTRA de la solucion (arbustos, flores, pasto). Se coloca en
+  // torno a los arboles de la solucion y por los andenes. Solo visible en
+  // 'solucion' y crece en la transicion igual que los arboles.
+  refs.vegetacionSolucion = construirVegetacionExtra(posSolucion);
+  refs.vegetacionSolucion.visible = false;
+  escalarArboles(refs.vegetacionSolucion, 0);
+  scene.add(refs.arbolesSolucion);
+  scene.add(refs.vegetacionSolucion);
 
   // Aire ondulante (calima) sobre el asfalto, solo visible en 'hoy'.
   construirAire();
@@ -282,8 +303,10 @@ function construirCielo() {
 }
 
 function construirLuces() {
-  // Luz ambiental suave para que las sombras no queden negras.
-  scene.add(new THREE.HemisphereLight(0xdce8f2, 0x9a8f7f, 1.15));
+  // Luz ambiental (cielo/suelo) para que las caras a contraluz no queden
+  // negras (p.ej. el follaje de los arboles al atardecer). Subida respecto al
+  // valor inicial para que la vegetacion lea bien a cualquier hora.
+  scene.add(new THREE.HemisphereLight(0xdce8f2, 0x9a8f7f, 1.5));
 
   // Sol: luz direccional calida de tarde, baja en el horizonte.
   sol = new THREE.DirectionalLight(0xffd9a0, 1.6);
@@ -447,12 +470,16 @@ function construirAvenidaYAndenes() {
   });
 }
 
+// Construye los edificios como cajas por codigo, con fachadas de ventanas
+// (rejilla en las 4 caras + puertas en planta baja, con instancing) y una
+// cubierta propia encima. Version "estilo maqueta" sin modelos externos.
+// (Los edificios .glb quedaron en pausa; respaldo en _guardado-glb-edificios/.)
 function construirEdificios() {
   const PISO = 3; // metros por piso
   // Paleta de colores de fachada neutros/calidos para variedad.
   const colores = [0xc9b8a3, 0xb7a894, 0xcdbfae, 0xa89a86, 0xbfae99];
 
-  // Acumuladores de matrices para las VENTANAS y PUERTAS de todos los edificios.
+  // Acumuladores de matrices para VENTANAS y PUERTAS de todos los edificios.
   // Se instancian una sola vez al final (2 draw calls para toda la ciudad).
   const matricesVentana = [];
   const matricesPuerta = [];
@@ -503,16 +530,13 @@ function construirEdificios() {
   crearPuertasInstanciadas(matricesPuerta);
 }
 
-// Calcula las posiciones de ventanas (una rejilla por cada una de las 4 caras)
-// y de puertas (planta baja, solo en la cara que da a la avenida) de un
-// edificio, y las acumula como matrices en los arreglos recibidos.
+// Calcula las posiciones de ventanas (rejilla en cada una de las 4 caras) y de
+// puertas (planta baja) de un edificio, acumulandolas como matrices.
 function repartirAberturas(e, altura, outVentanas, outPuertas) {
   const f = CONFIG.fachadas;
   const PISO = f.alturaPiso;
   const pisos = Math.max(1, Math.round(altura / PISO));
 
-  // Para cada cara: normal (hacia donde mira), ancho util de la cara, y el eje
-  // horizontal sobre el que se reparten las ventanas.
   // Caras: +Z, -Z (ancho = e.ancho) y +X, -X (ancho = e.fondo).
   const caras = [
     { nx: 0,  nz: 1,  anchoCara: e.ancho, ejeX: 'x', mitadProf: e.fondo / 2 },
@@ -523,35 +547,25 @@ function repartirAberturas(e, altura, outVentanas, outPuertas) {
 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
 
   caras.forEach(cara => {
-    // Cuantas columnas de ventanas caben en el ancho util de esta cara.
     const util = cara.anchoCara - 2 * f.margenBorde;
     const cols = Math.max(1, Math.floor(util / f.separacionX));
-    // Centrar la rejilla: posiciones de columna equiespaciadas y centradas en 0.
     const paso = util / cols;
     const inicio = -util / 2 + paso / 2;
 
-    // Rotacion del plano de la ventana para que mire segun la normal de la cara.
     const dir = new THREE.Vector3(cara.nx, 0, cara.nz);
     q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
 
-    // Una fila de ventanas por piso, EMPEZANDO en el piso 1 (la planta baja, piso
-    // 0, se reserva para puerta/vitrina).
+    // Una fila de ventanas por piso, desde el piso 1 (planta baja = puerta).
     for (let piso = 1; piso < pisos; piso++) {
-      const y = piso * PISO + PISO / 2;         // centro vertical de la fila
-      if (y + f.ventanaAlto / 2 > altura - 0.3) continue; // no pasar del techo
+      const y = piso * PISO + PISO / 2;
+      if (y + f.ventanaAlto / 2 > altura - 0.3) continue;
       for (let c = 0; c < cols; c++) {
-        const h = inicio + c * paso;            // desplazamiento horizontal
-        // Posicion en el mundo: centro del edificio + offset en la cara + saliente.
+        const h = inicio + c * paso;
         const px = e.x + (cara.ejeX === 'x' ? h : 0) + cara.nx * (cara.mitadProf + 0.03);
         const pz = e.z + (cara.ejeX === 'z' ? h : 0) + cara.nz * (cara.mitadProf + 0.03);
-        m.compose(
-          new THREE.Vector3(px, y, pz),
-          q,
-          new THREE.Vector3(f.ventanaAncho, f.ventanaAlto, 1)
-        );
+        m.compose(new THREE.Vector3(px, y, pz), q, new THREE.Vector3(f.ventanaAncho, f.ventanaAlto, 1));
         outVentanas.push(m.clone());
       }
     }
@@ -563,31 +577,22 @@ function repartirAberturas(e, altura, outVentanas, outPuertas) {
       const h = frac * util;
       const px = e.x + (cara.ejeX === 'x' ? h : 0) + cara.nx * (cara.mitadProf + 0.03);
       const pz = e.z + (cara.ejeX === 'z' ? h : 0) + cara.nz * (cara.mitadProf + 0.03);
-      m.compose(
-        new THREE.Vector3(px, 1.3, pz),          // centro a 1.3 m (puerta de 2.6 m)
-        q,
-        new THREE.Vector3(1.6, 2.6, 1)
-      );
+      m.compose(new THREE.Vector3(px, 1.3, pz), q, new THREE.Vector3(1.6, 2.6, 1));
       outPuertas.push(m.clone());
     }
   });
 }
 
-// Crea el InstancedMesh global de ventanas. El color del vidrio se interpola
-// entre "apagado" (dia) y "reflejo calido del sol" (atardecer) desde la hora.
+// InstancedMesh global de ventanas. El vidrio refleja el sol al atardecer.
 let _ventanasMesh = null;
 function crearVentanasInstanciadas(matrices) {
   if (matrices.length === 0) return;
   const f = CONFIG.fachadas;
-  const geo = new THREE.PlaneGeometry(1, 1);    // se escala por instancia
   const mat = new THREE.MeshStandardMaterial({
-    color: f.colorVentana,
-    roughness: 0.25,            // vidrio: algo pulido para "atrapar" luz
-    metalness: 0.0,
-    emissive: new THREE.Color(f.colorVentanaSol),
-    emissiveIntensity: 0.0      // la hora la sube al atardecer
+    color: f.colorVentana, roughness: 0.25, metalness: 0.0,
+    emissive: new THREE.Color(f.colorVentanaSol), emissiveIntensity: 0.0
   });
-  const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+  const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, matrices.length);
   matrices.forEach((mm, i) => inst.setMatrixAt(i, mm));
   inst.instanceMatrix.needsUpdate = true;
   inst.name = 'ventanas';
@@ -595,112 +600,323 @@ function crearVentanasInstanciadas(matrices) {
   _ventanasMesh = inst;
 }
 
-// Crea el InstancedMesh global de puertas/vitrinas de planta baja.
+// InstancedMesh global de puertas/vitrinas de planta baja.
 function crearPuertasInstanciadas(matrices) {
   if (matrices.length === 0) return;
   const f = CONFIG.fachadas;
-  const geo = new THREE.PlaneGeometry(1, 1);
-  const mat = new THREE.MeshStandardMaterial({
-    color: f.colorPuerta,
-    roughness: 0.6,
-    metalness: 0.1
-  });
-  const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+  const mat = new THREE.MeshStandardMaterial({ color: f.colorPuerta, roughness: 0.6, metalness: 0.1 });
+  const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, matrices.length);
   matrices.forEach((mm, i) => inst.setMatrixAt(i, mm));
   inst.instanceMatrix.needsUpdate = true;
   inst.name = 'puertas';
   scene.add(inst);
 }
 
-// Ajusta el "reflejo del sol" en las ventanas segun la hora: al atardecer
-// (sol bajo) las ventanas brillan calido; al mediodia estan apagadas.
-// 'calidez' va de 0 (mediodia) a 1 (amanecer/atardecer).
+// Reflejo del sol en las ventanas segun la hora (calidez 0=mediodia, 1=tarde).
 function actualizarVentanas(calidez) {
   if (!_ventanasMesh) return;
   _ventanasMesh.material.emissiveIntensity = 0.15 + 0.6 * calidez;
 }
 
-// Arboles con INSTANCING: una sola geometria para troncos y otra para copas,
-// repetidas muchas veces de forma barata (clave para rendimiento en VR).
-// Devuelve un THREE.Group con todo el conjunto (para poder ocultarlo).
+// -------------------------------------------------------------
+//  ARBOLES con modelos .glb (Kenney Nature Kit) + INSTANCING
+// -------------------------------------------------------------
+// Cada tipo de arbol (tree_detailed, tree_oak, tree_fat) tiene una o varias
+// mallas (tronco, copa...). Para rendimiento usamos InstancedMesh: una por
+// cada (tipo, malla). Los arboles se reparten al azar entre los tipos, con
+// variacion de tamano y giro. El "crecimiento" animado se hace reescalando
+// las matrices de instancia (igual que antes).
+
+// Plantillas precargadas por tipo: { mallas:[{geo,mat}], escalaBase }.
+const plantillasArbol = new Map();
+
+// Devuelve las posiciones de 'candidatas' que estan al menos 'minDist' metros
+// lejos de TODAS las de 'existentes'. Evita traslapar arboles de la solucion
+// con los que ya hay en "Hoy".
+function filtrarPosicionesLejos(candidatas, existentes, minDist) {
+  const min2 = minDist * minDist;
+  return candidatas.filter(c =>
+    !existentes.some(e => {
+      const dx = c.x - e.x, dz = c.z - e.z;
+      return (dx * dx + dz * dz) < min2;
+    })
+  );
+}
+
+// Carga los .glb de arboles Y de vegetacion extra (una vez), en el Map
+// compartido plantillasArbol (indexado por nombre de archivo sin extension).
+async function precargarNaturaleza() {
+  const cfg = CONFIG.arboles;
+  const veg = CONFIG.vegetacion;
+  // Reunir todos los tipos a cargar (arboles + arbustos + flores + pasto), unicos.
+  const todos = [...new Set([
+    ...cfg.tipos,
+    ...veg.arbustos.tipos,
+    ...veg.flores.tipos,
+    ...veg.pasto.tipos
+  ])];
+  const loader = new GLTFLoader();
+  await Promise.all(todos.map(tipo => new Promise((resolve) => {
+    loader.load(veg.carpeta + tipo + '.glb', (gltf) => {
+      const root = gltf.scene;
+      root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(root);
+      const alto = (box.max.y - box.min.y) || 1;
+      const yMin = box.min.y;
+      const mallas = [];
+      root.traverse(o => {
+        if (o.isMesh) {
+          const geo = o.geometry.clone();
+          geo.applyMatrix4(o.matrixWorld);
+          geo.translate(0, -yMin, 0);    // base en y=0
+          const mat = o.material.clone();
+          mat.roughness = 1.0;
+          mallas.push({ geo, mat });
+        }
+      });
+      // Guardamos el alto NATIVO (1 unidad de modelo) para escalar luego.
+      plantillasArbol.set(tipo, { mallas, altoNativo: alto });
+      resolve();
+    }, undefined, () => { plantillasArbol.set(tipo, null); resolve(); });
+  })));
+}
+
+// Construye un grupo de arboles en las posiciones dadas, repartidos al azar
+// entre los tipos cargados, con variacion de tamano y giro. Devuelve el grupo.
 function construirArboles(posiciones) {
   const grupo = new THREE.Group();
   const n = posiciones.length;
   if (n === 0) return grupo;
 
-  const troncoGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.6, 6);
+  const cfg = CONFIG.arboles;
+  // Lista PONDERADA para elegir tipo (con duplicados = mas peso).
+  const listaPeso = cfg.tipos.filter(t => plantillasArbol.get(t));
+  // Tipos UNICOS realmente cargados (para crear un InstancedMesh por tipo).
+  const tiposUnicos = [...new Set(listaPeso)];
+
+  // Respaldo: si ningun .glb cargo, usar arboles simples por codigo.
+  if (tiposUnicos.length === 0) return construirArbolesRespaldo(posiciones, grupo);
+
+  // Asignar a cada arbol: un tipo al azar (ponderado), tamano y giro.
+  const arboles = posiciones.map(p => {
+    const tipo = listaPeso[Math.floor(Math.random() * listaPeso.length)];
+    const varia = 1 + (Math.random() * 2 - 1) * cfg.variacionAltura;
+    return { p, tipo, varia, giro: Math.random() * Math.PI * 2 };
+  });
+
+  // Por cada tipo UNICO, crear un InstancedMesh por cada una de sus mallas,
+  // dimensionado al numero de arboles de ese tipo.
+  const porTipo = new Map();
+  tiposUnicos.forEach(tipo => {
+    const plantilla = plantillasArbol.get(tipo);
+    const cuantos = arboles.filter(a => a.tipo === tipo).length;
+    if (cuantos === 0) return;
+    const instMallas = plantilla.mallas.map(({ geo, mat }) => {
+      const im = new THREE.InstancedMesh(geo, mat, cuantos);
+      im.castShadow = true;
+      im.receiveShadow = true;
+      grupo.add(im);
+      return im;
+    });
+    const escalaBase = cfg.alturaBase / plantilla.altoNativo;
+    porTipo.set(tipo, { instMallas, escalaBase, cursor: 0 });
+  });
+
+  // Sombra de contacto por arbol (dentro del grupo, para ocultarse con el).
+  const sombras = [];
+  arboles.forEach(a => {
+    const s = sombraContacto(a.p.x, a.p.z, 2.4, 2.4, 0.05);
+    scene.remove(s);
+    grupo.add(s);
+    sombras.push(s);
+    // Asignar a este arbol su "ranura" (indice de instancia) dentro de su tipo.
+    const grp = porTipo.get(a.tipo);
+    a.ranura = grp.cursor++;
+    a.instMallas = grp.instMallas;
+    a.escalaBase = grp.escalaBase;
+  });
+
+  grupo.userData.arbol = { arboles, sombras };
+  escalarArboles(grupo, 1);   // colocar a tamano pleno por defecto
+  return grupo;
+}
+
+// -------------------------------------------------------------
+//  VEGETACION EXTRA de la solucion (arbustos, flores, pasto)
+// -------------------------------------------------------------
+// Coloca arbustos y flores alrededor de cada arbol de la solucion, y matas de
+// pasto repartidas por los andenes. Devuelve un grupo con la MISMA estructura
+// que los arboles (userData.arbol), para que crezca/aparezca en la transicion
+// con escalarArboles(). No lleva sombras de contacto (son props bajos).
+function construirVegetacionExtra(posArboles) {
+  const grupo = new THREE.Group();
+  const veg = CONFIG.vegetacion;
+  const items = [];   // { p, tipo, varia, giro, alturaBase }
+
+  // Arbustos alrededor de cada arbol.
+  posArboles.forEach(pa => {
+    for (let k = 0; k < veg.arbustos.porArbol; k++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = veg.arbustos.radio * (0.6 + Math.random() * 0.5);
+      items.push(itemAzar(
+        pa.x + Math.cos(ang) * r, pa.z + Math.sin(ang) * r,
+        veg.arbustos.tipos, veg.arbustos.alturaBase, 0.3));
+    }
+  });
+
+  // Flores alrededor de cada arbol (mas cerca del tronco que los arbustos).
+  posArboles.forEach(pa => {
+    for (let k = 0; k < veg.flores.porArbol; k++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = 1.0 + Math.random() * 1.6;
+      items.push(itemAzar(
+        pa.x + Math.cos(ang) * r, pa.z + Math.sin(ang) * r,
+        veg.flores.tipos, veg.flores.alturaBase, 0.25));
+    }
+  });
+
+  // Pasto repartido a lo largo de los dos andenes (x ~ +-10), en z aleatorio.
+  const av = manzana.avenida;
+  for (let k = 0; k < veg.pasto.cantidad; k++) {
+    const lado = Math.random() < 0.5 ? -1 : 1;
+    const x = lado * (9 + Math.random() * 2.5);          // dentro del anden
+    const z = (Math.random() - 0.5) * (av.largo * 0.8);
+    items.push(itemAzar(x, z, veg.pasto.tipos, veg.pasto.alturaBase, 0.3));
+  }
+
+  // Instanciar todos los items por tipo (igual esquema que los arboles).
+  const usados = [...new Set(items.map(it => it.tipo))].filter(t => plantillasArbol.get(t));
+  const porTipo = new Map();
+  usados.forEach(tipo => {
+    const plantilla = plantillasArbol.get(tipo);
+    const cuantos = items.filter(it => it.tipo === tipo).length;
+    if (cuantos === 0 || !plantilla) return;
+    const instMallas = plantilla.mallas.map(({ geo, mat }) => {
+      const im = new THREE.InstancedMesh(geo, mat, cuantos);
+      im.castShadow = false;       // props bajos: sin sombra proyectada (barato)
+      im.receiveShadow = true;
+      grupo.add(im);
+      return im;
+    });
+    porTipo.set(tipo, { instMallas, cursor: 0 });
+  });
+
+  // Asignar ranura a cada item y preparar la estructura que usa escalarArboles.
+  const arboles = [];
+  items.forEach(it => {
+    const grp = porTipo.get(it.tipo);
+    if (!grp) return;   // su tipo no cargo
+    arboles.push({
+      p: { x: it.x, z: it.z },
+      varia: it.varia,
+      giro: it.giro,
+      ranura: grp.cursor++,
+      instMallas: grp.instMallas,
+      escalaBase: it.alturaBase / plantillasArbol.get(it.tipo).altoNativo
+    });
+  });
+
+  grupo.userData.arbol = { arboles, sombras: [] };
+
+  // Franja de cesped continua bajo cada hilera de arboles (corredor verde).
+  const fr = veg.franja;
+  const largo = manzana.avenida.largo - fr.margenLargo * 2;
+  const franjas = [];
+  [-fr.centroX, fr.centroX].forEach(cx => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: fr.color, roughness: 1, transparent: true, opacity: 1
+    });
+    const plano = new THREE.Mesh(new THREE.PlaneGeometry(fr.ancho, largo), mat);
+    plano.rotation.x = -Math.PI / 2;
+    plano.position.set(cx, 0.19, 0);   // justo sobre la cara superior del anden (0.18)
+    plano.receiveShadow = true;
+    grupo.add(plano);
+    franjas.push(plano);
+  });
+  grupo.userData.franjas = franjas;
+
+  escalarArboles(grupo, 1);
+  return grupo;
+}
+
+// Crea un "item" de vegetacion en (x,z) eligiendo tipo al azar de 'tipos', con
+// un tamano objetivo 'alturaBase' y +-variacion.
+function itemAzar(x, z, tipos, alturaBase, variacion) {
+  const tipo = tipos[Math.floor(Math.random() * tipos.length)];
+  const varia = 1 + (Math.random() * 2 - 1) * variacion;
+  return { x, z, tipo, varia, giro: Math.random() * Math.PI * 2, alturaBase };
+}
+
+// Respaldo por codigo (si fallan los .glb de arbol): troncos + copas simples.
+function construirArbolesRespaldo(posiciones, grupo) {
+  const n = posiciones.length;
   const troncoMat = new THREE.MeshStandardMaterial({ color: 0x5b4733, roughness: 1 });
-  const troncos = new THREE.InstancedMesh(troncoGeo, troncoMat, n);
-  troncos.castShadow = true;
-
-  // Copa en dos niveles (icosaedros apilados) para que parezca follaje, no bola.
-  const copaGeo = new THREE.IcosahedronGeometry(2.1, 1);
   const copaMat = new THREE.MeshStandardMaterial({ color: 0x4e7a3a, roughness: 1 });
-  const copas = new THREE.InstancedMesh(copaGeo, copaMat, n);
-  copas.castShadow = true;
-
-  const copaGeo2 = new THREE.IcosahedronGeometry(1.5, 1);
-  const copas2 = new THREE.InstancedMesh(copaGeo2, copaMat, n);
-  copas2.castShadow = true;
-
+  const troncos = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.28, 2.6, 6), troncoMat, n);
+  const copas = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.1, 1), copaMat, n);
+  troncos.castShadow = copas.castShadow = true;
   const m = new THREE.Matrix4();
   const sombras = [];
   posiciones.forEach((p, i) => {
-    m.makeTranslation(p.x, 1.3, p.z);        // tronco (centro a 1.3 m)
-    troncos.setMatrixAt(i, m);
-    m.makeTranslation(p.x, 3.8, p.z);        // copa inferior (mas ancha)
-    copas.setMatrixAt(i, m);
-    m.makeTranslation(p.x, 5.3, p.z);        // copa superior (mas pequena)
-    copas2.setMatrixAt(i, m);
-
-    // Sombra de contacto bajo cada arbol. Va DENTRO del grupo para que se
-    // oculte/aparezca junto con los arboles (importante para los de la solucion).
-    const s = sombraContacto(p.x, p.z, 2.6, 2.6, 0.05);
-    scene.remove(s);        // sombraContacto la agrega a la escena; la movemos al grupo
-    grupo.add(s);
-    sombras.push(s);
+    m.makeTranslation(p.x, 1.3, p.z); troncos.setMatrixAt(i, m);
+    m.makeTranslation(p.x, 3.8, p.z); copas.setMatrixAt(i, m);
+    const s = sombraContacto(p.x, p.z, 2.4, 2.4, 0.05);
+    scene.remove(s); grupo.add(s); sombras.push(s);
   });
   troncos.instanceMatrix.needsUpdate = true;
   copas.instanceMatrix.needsUpdate = true;
-  copas2.instanceMatrix.needsUpdate = true;
-
-  // Guardar referencias para poder animar el "crecimiento" (escala 0->1).
-  // Las alturas base (1.3, 3.8, 5.3) se escalan con k para que el arbol
-  // crezca desde el suelo, no desde su centro.
-  grupo.userData.arbol = {
-    posiciones,
-    troncos, copas, copas2, sombras,
-    alturas: [1.3, 3.8, 5.3]
-  };
-
-  grupo.add(troncos, copas, copas2);
+  grupo.add(troncos, copas);
+  grupo.userData.arbolRespaldo = { troncos, copas, posiciones, sombras };
   return grupo;
 }
 
 // Escala un grupo de arboles con factor k (0 = no existen, 1 = tamano pleno),
-// creciendo desde el suelo. Reaplica las matrices del instancing y ajusta la
-// opacidad de sus sombras de contacto. Se usa en la transicion Hoy->Solucion.
+// creciendo desde el suelo. Reaplica las matrices del instancing y la opacidad
+// de las sombras. Funciona tanto para arboles .glb como para el respaldo.
 function escalarArboles(grupo, k) {
-  const a = grupo.userData.arbol;
-  if (!a) return;
   k = THREE.MathUtils.clamp(k, 0, 1);
   const m = new THREE.Matrix4();
-  const esc = new THREE.Matrix4();
-  const tr = new THREE.Matrix4();
-  const mallas = [a.troncos, a.copas, a.copas2];
-  a.posiciones.forEach((p, i) => {
-    mallas.forEach((malla, j) => {
-      // El centro de cada parte sube proporcional a k (crece desde y=0).
-      const y = a.alturas[j] * k;
-      esc.makeScale(k, k, k);
-      tr.makeTranslation(p.x, y, p.z);
-      m.multiplyMatrices(tr, esc);
-      malla.setMatrixAt(i, m);
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const pos = new THREE.Vector3();
+  const esc = new THREE.Vector3();
+
+  const a = grupo.userData.arbol;
+  if (a) {
+    a.arboles.forEach(arb => {
+      const s = arb.escalaBase * arb.varia * k;   // escala final de este arbol
+      q.setFromAxisAngle(up, arb.giro);
+      pos.set(arb.p.x, 0, arb.p.z);                // base en el suelo
+      esc.set(s, s, s);
+      m.compose(pos, q, esc);
+      arb.instMallas.forEach(im => im.setMatrixAt(arb.ranura, m));
     });
-  });
-  mallas.forEach(malla => { malla.instanceMatrix.needsUpdate = true; });
-  // Las sombras aparecen con el arbol.
-  a.sombras.forEach(s => { s.material.opacity = 0.9 * k; });
+    // Marcar actualizacion en todas las instancias (una vez por malla).
+    const vistos = new Set();
+    a.arboles.forEach(arb => arb.instMallas.forEach(im => {
+      if (!vistos.has(im)) { im.instanceMatrix.needsUpdate = true; vistos.add(im); }
+    }));
+    a.sombras.forEach(s => { s.material.opacity = 0.9 * k; });
+    // Franjas de cesped (corredor verde): aparecen con la transicion via opacidad.
+    if (grupo.userData.franjas) {
+      grupo.userData.franjas.forEach(f => { f.material.opacity = k; f.visible = k > 0.01; });
+    }
+    return;
+  }
+
+  // Respaldo por codigo.
+  const r = grupo.userData.arbolRespaldo;
+  if (r) {
+    const tr = new THREE.Matrix4(), e = new THREE.Matrix4();
+    r.posiciones.forEach((p, i) => {
+      e.makeScale(k, k, k);
+      tr.makeTranslation(p.x, 1.3 * k, p.z); m.multiplyMatrices(tr, e); r.troncos.setMatrixAt(i, m);
+      tr.makeTranslation(p.x, 3.8 * k, p.z); m.multiplyMatrices(tr, e); r.copas.setMatrixAt(i, m);
+    });
+    r.troncos.instanceMatrix.needsUpdate = true;
+    r.copas.instanceMatrix.needsUpdate = true;
+    r.sombras.forEach(s => { s.material.opacity = 0.9 * k; });
+  }
 }
 
 // -------------------------------------------------------------
@@ -802,10 +1018,9 @@ function aplicarEstado(estado, instantaneo = false) {
 
   // En modo termico o salto forzado: aplicar todo de golpe (sin animacion).
   if (modoTermico || instantaneo) {
-    if (refs.arbolesSolucion) {
-      refs.arbolesSolucion.visible = esSolucion;
-      escalarArboles(refs.arbolesSolucion, esSolucion ? 1 : 0);
-    }
+    [refs.arbolesSolucion, refs.vegetacionSolucion].forEach(g => {
+      if (g) { g.visible = esSolucion; escalarArboles(g, esSolucion ? 1 : 0); }
+    });
     actualizarAire();
     refrescarVisual();
     return;
@@ -815,8 +1030,8 @@ function aplicarEstado(estado, instantaneo = false) {
   const miId = ++transicionId;           // invalida transiciones anteriores
   const DUR = 1.2;                        // segundos
 
-  // Durante la transicion siempre queremos ver los arboles (crecen o encogen).
-  if (refs.arbolesSolucion) refs.arbolesSolucion.visible = true;
+  // Durante la transicion siempre queremos ver arboles y vegetacion (crecen/encogen).
+  [refs.arbolesSolucion, refs.vegetacionSolucion].forEach(g => { if (g) g.visible = true; });
   // El aire se oculta en cuanto vamos hacia la solucion; aparece al volver a hoy.
   actualizarAire();
 
@@ -831,6 +1046,7 @@ function aplicarEstado(estado, instantaneo = false) {
     // Arboles: crecen (hoy->solucion) o encogen (solucion->hoy).
     const k = esSolucion ? t : (1 - t);
     if (refs.arbolesSolucion) escalarArboles(refs.arbolesSolucion, k);
+    if (refs.vegetacionSolucion) escalarArboles(refs.vegetacionSolucion, k);
 
     // Andenes: interpolar color.
     refs.andenes.forEach(anden => {
@@ -856,10 +1072,9 @@ function aplicarEstado(estado, instantaneo = false) {
   }, () => {
     if (miId !== transicionId) return;
     // Al terminar: dejar el estado final limpio y consistente.
-    if (refs.arbolesSolucion) {
-      refs.arbolesSolucion.visible = esSolucion;
-      escalarArboles(refs.arbolesSolucion, esSolucion ? 1 : 0);
-    }
+    [refs.arbolesSolucion, refs.vegetacionSolucion].forEach(g => {
+      if (g) { g.visible = esSolucion; escalarArboles(g, esSolucion ? 1 : 0); }
+    });
     refrescarVisual();
     actualizarAire();
   });
@@ -968,9 +1183,16 @@ function alternarTermico() {
   // Cancelar cualquier transicion Hoy<->Solucion en curso y dejar los arboles
   // con la escala final correcta segun el estado actual.
   transicionId++;
+  const enSolucion = (estadoActual === 'solucion');
   if (refs.arbolesSolucion) {
-    refs.arbolesSolucion.visible = (estadoActual === 'solucion');
-    escalarArboles(refs.arbolesSolucion, estadoActual === 'solucion' ? 1 : 0);
+    refs.arbolesSolucion.visible = enSolucion;
+    escalarArboles(refs.arbolesSolucion, enSolucion ? 1 : 0);
+  }
+  // Vegetacion extra: en modo termico se oculta (no tiene temperatura y
+  // ensuciaria el mapa de calor); en realista aparece si estamos en solucion.
+  if (refs.vegetacionSolucion) {
+    refs.vegetacionSolucion.visible = enSolucion && !modoTermico;
+    escalarArboles(refs.vegetacionSolucion, enSolucion ? 1 : 0);
   }
   refrescarVisual();
   const btn = document.getElementById('btn-termico');
