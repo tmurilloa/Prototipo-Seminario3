@@ -24,6 +24,9 @@ const clock = new THREE.Clock();
 let estadoActual = 'hoy';
 // Modo de visualizacion: 'realista' o 'termico'.
 let modoTermico = false;
+// Vista de camara: 'suelo' (altura de ojos) o 'aerea' (mirador elevado).
+let vistaActual = 'suelo';
+let dolly = null;             // grupo que contiene la camara (para VR y vista aerea)
 // Referencia al sol (luz direccional) y hora actual del dia.
 let sol = null;
 let horaActual = CONFIG.escena.horaInicial;
@@ -99,8 +102,8 @@ async function init() {
 
   // En VR el usuario esta de pie en el punto central. Usamos un "dolly"
   // (grupo) que contiene la camara, para posicionar al usuario sin romper
-  // el seguimiento de cabeza de WebXR.
-  const dolly = new THREE.Group();
+  // el seguimiento de cabeza de WebXR. Tambien sirve para la vista aerea en VR.
+  dolly = new THREE.Group();
   dolly.position.copy(PUNTO_CENTRAL);
   dolly.position.y = 0; // el XR pone la altura de los ojos; en escritorio la fija la camara
   dolly.add(camera);
@@ -121,6 +124,7 @@ async function init() {
   window.addEventListener('keydown', e => {
     if (e.code === 'KeyE') alternarEstado();
     if (e.code === 'KeyT') alternarTermico();
+    if (e.code === 'KeyV') alternarVista();   // V: alterna vista suelo / aerea
   });
 
   // ---- Luces (tarde) ----------------------------------------
@@ -172,6 +176,7 @@ async function init() {
   // ---- Botones de interfaz en pantalla ----------------------
   document.getElementById('btn-estado').addEventListener('click', alternarEstado);
   document.getElementById('btn-termico').addEventListener('click', alternarTermico);
+  document.getElementById('btn-vista').addEventListener('click', alternarVista);
 
   // Deslizador de hora del dia.
   const slider = document.getElementById('hora-slider');
@@ -1204,6 +1209,97 @@ function alternarTermico() {
   actualizarAire();
 }
 
+// -------------------------------------------------------------
+//  VISTA DE CAMARA: 'suelo' (altura de ojos) <-> 'aerea' (mirador elevado)
+// -------------------------------------------------------------
+
+// Calcula posicion y punto de mira del mirador aereo (coords de mundo).
+function miradorAereo() {
+  const a = CONFIG.camaraAerea;
+  // Elevado y retrasado en +Z, mirando hacia el centro de la manzana.
+  const pos = new THREE.Vector3(0, a.altura, a.distancia);
+  const mira = new THREE.Vector3(0, a.miraY, 0);
+  return { pos, mira };
+}
+
+function alternarVista() {
+  aplicarVista(vistaActual === 'suelo' ? 'aerea' : 'suelo');
+}
+
+// Aplica la vista. En ESCRITORIO mueve/orienta la camara (animado). En VR
+// mueve el DOLLY (salto seco, para no marear): el casco sigue controlando la
+// cabeza, pero partiendo del punto elevado e inclinado.
+function aplicarVista(vista) {
+  vistaActual = vista;
+  const esAerea = (vista === 'aerea');
+
+  const btn = document.getElementById('btn-vista');
+  if (btn) btn.textContent = esAerea ? 'Vista: Aerea ✓' : 'Vista: Suelo';
+
+  const enVR = renderer.xr.isPresenting;
+
+  if (enVR) {
+    // --- VR: reposicionar el dolly (salto seco) ---
+    if (esAerea) {
+      const a = CONFIG.camaraAerea;
+      dolly.position.set(0, a.altura, a.distancia);
+      dolly.rotation.set(-THREE.MathUtils.degToRad(a.inclinacionGrados), 0, 0);
+    } else {
+      dolly.position.copy(PUNTO_CENTRAL);
+      dolly.position.y = 0;
+      dolly.rotation.set(0, 0, 0);
+    }
+    return;
+  }
+
+  // --- Escritorio ---
+  if (esAerea) {
+    // Soltar el raton (si estaba capturado) y colocar la camara en el mirador.
+    if (controls.isLocked) controls.unlock();
+    const { pos, mira } = miradorAereo();
+    // Animar el desplazamiento de la camara (1 s) para que no sea un salto brusco.
+    animarCamara(pos, mira, 1.0);
+  } else {
+    // Volver al suelo: cancelar animacion y recolocar en el centro.
+    camaraAnim.activa = false;
+    camera.position.set(0, CONFIG.escena.camaraAlturaOjos, 0);
+    const d = camera.parent;
+    if (d) { d.position.copy(PUNTO_CENTRAL); d.position.y = 0; d.rotation.set(0, 0, 0); }
+    camera.lookAt(0, CONFIG.escena.camaraAlturaOjos, -10);
+  }
+}
+
+// Animacion simple de la camara (posicion + punto de mira) en escritorio.
+const camaraAnim = { activa: false, t: 0, dur: 1, desdePos: new THREE.Vector3(),
+  haciaPos: new THREE.Vector3(), desdeMira: new THREE.Vector3(), haciaMira: new THREE.Vector3() };
+
+function animarCamara(pos, mira, dur) {
+  // El dolly de escritorio queda en el origen; movemos la camara en mundo.
+  const d = camera.parent;
+  if (d) { d.position.set(0, 0, 0); d.rotation.set(0, 0, 0); }
+  camaraAnim.desdePos.copy(camera.position);
+  camaraAnim.haciaPos.copy(pos);
+  // Punto de mira actual: un poco al frente de la camara.
+  const adelante = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+  camaraAnim.desdeMira.copy(adelante);
+  camaraAnim.haciaMira.copy(mira);
+  camaraAnim.t = 0;
+  camaraAnim.dur = dur;
+  camaraAnim.activa = true;
+}
+
+// Avanza la animacion de camara (llamado desde el loop). Solo escritorio.
+function actualizarCamaraAnim(dt) {
+  if (!camaraAnim.activa) return;
+  camaraAnim.t += dt;
+  const p = THREE.MathUtils.clamp(camaraAnim.t / camaraAnim.dur, 0, 1);
+  const s = suave(p);
+  camera.position.lerpVectors(camaraAnim.desdePos, camaraAnim.haciaPos, s);
+  const mira = new THREE.Vector3().lerpVectors(camaraAnim.desdeMira, camaraAnim.haciaMira, s);
+  camera.lookAt(mira);
+  if (p >= 1) camaraAnim.activa = false;
+}
+
 // Cambia la hora del dia (mueve el sol, las sombras, color de luz y cielo).
 function cambiarHora(hora) {
   horaActual = hora;
@@ -1220,13 +1316,33 @@ function cambiarHora(hora) {
 // Configura los mandos de VR:
 //  - gatillo (selectstart) -> alterna Hoy/Solucion
 //  - boton lateral (squeezestart) -> alterna modo termico
+//  - boton A/X (buttons[4]) -> alterna vista suelo/aerea (se sondea en el loop,
+//    porque WebXR no emite un evento estandar para ese boton)
+const mandosVR = [];
+let botonVistaPrev = false;   // para detectar el flanco de pulsado de A/X
 function configurarMandosVR() {
   for (let i = 0; i < 2; i++) {
     const control = renderer.xr.getController(i);
     control.addEventListener('selectstart', alternarEstado);
     control.addEventListener('squeezestart', alternarTermico);
     scene.add(control);
+    mandosVR.push(renderer.xr.getControllerGrip(i));
   }
+}
+
+// Sondea el boton A/X de los mandos (llamado desde el loop, solo en VR).
+function sondearBotonVista() {
+  if (!renderer.xr.isPresenting) return;
+  const sesion = renderer.xr.getSession();
+  if (!sesion) return;
+  let pulsado = false;
+  for (const fuente of sesion.inputSources) {
+    const gp = fuente.gamepad;
+    // buttons[4] = A (mano derecha) o X (mano izquierda) en mandos tipo Quest.
+    if (gp && gp.buttons[4] && gp.buttons[4].pressed) pulsado = true;
+  }
+  if (pulsado && !botonVistaPrev) alternarVista();  // flanco de subida
+  botonVistaPrev = pulsado;
 }
 
 // =============================================================
@@ -1396,6 +1512,9 @@ function moverEscritorio(dt) {
   // Solo si el raton esta capturado y no estamos en VR.
   if (!controls.isLocked || renderer.xr.isPresenting) return;
   if (!CONFIG.escena.movimientoEscritorio) return;
+  // En vista aerea no hay WASD ni se fuerza la altura de ojos (el usuario
+  // esta en el mirador elevado).
+  if (vistaActual === 'aerea') return;
 
   const velocidad = 8; // m/s
   const d = velocidad * dt;
@@ -1425,6 +1544,8 @@ function leerSuperficieMirada() {
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   actualizarAnimaciones(dt);   // avanza transiciones Hoy<->Solucion
+  actualizarCamaraAnim(dt);    // avanza la animacion de vista suelo<->aerea (escritorio)
+  sondearBotonVista();         // boton A/X del mando VR -> alterna vista
   moverEscritorio(dt);
   leerSuperficieMirada();
   dibujarPanel();          // redibuja el panel (throttled internamente)

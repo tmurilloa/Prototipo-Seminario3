@@ -110,5 +110,23 @@ await page.waitForTimeout(300);
 // queda entre la camara y el sol del atardecer. El sol debe quedar OCULTO tras el.
 await mirar('iter7_sol_detras_edificio', [25, 8, -16], [-30, 7, -16]);
 
+// --- Verificacion: VISTA AEREA (toggle) ---
+// Volver a hora normal, estado solucion, y activar la vista aerea con el boton.
+// Tras pulsar NO usamos __debug: dejamos que aplicarVista coloque la camara.
+await page.evaluate(() => window.__hora && window.__hora(12));
+await page.waitForTimeout(200);
+// Asegurar estado 'solucion' para ver cubiertas frias desde arriba.
+const esHoy = await page.evaluate(() => document.getElementById('btn-estado').textContent.includes('Hoy') && !document.getElementById('btn-estado').textContent.includes('solucion'));
+if (esHoy) { await page.click('#btn-estado'); await page.waitForTimeout(1400); }
+await page.click('#btn-vista');          // activar vista aerea
+await page.waitForTimeout(1300);         // esperar la animacion de camara (1 s)
+await page.screenshot({ path: `${SALIDA}/iter9_aerea_solucion.png` });
+console.log('captura: iter9_aerea_solucion');
+// Volver a Hoy desde la aerea para comparar cubiertas oscuras.
+await page.click('#btn-estado');
+await page.waitForTimeout(1400);
+await page.screenshot({ path: `${SALIDA}/iter9_aerea_hoy.png` });
+console.log('captura: iter9_aerea_hoy');
+
 console.log('\\nERRORES DE CONSOLA:', errores.length ? errores : 'ninguno');
 await browser.close();

@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-8 completas)
+## 2. Estado actual (iteraciones 1-9 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -85,6 +85,16 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
      follaje al atardecer (`CONFIG.escena.horaInicial` y el slider del index.html).
    - `assets/` quedó con SOLO los 14 .glb en uso (~170 KB). El resto de los packs de
      Kenney se borró. `assets/` SÍ se publica (hace falta para GitHub Pages / gafas).
+10. **Vista aérea (toggle de cámara):** alterna entre vista de SUELO (la de siempre,
+    a 1.6 m en el centro) y vista AÉREA (mirador elevado ~45 m, inclinado 60°, mirando
+    la manzana). Pensada para apreciar las cubiertas frías y el contraste Hoy/Solución
+    desde arriba; combina con estado y modo térmico. Controles: botón "Vista:" en
+    pantalla, tecla **V**, y botón **A/X** del mando VR (`buttons[4]`, sondeado en el
+    loop vía `sondearBotonVista`). En escritorio la transición es **animada** (1 s,
+    `animarCamara`/`actualizarCamaraAnim`); en VR es **salto seco** moviendo el `dolly`
+    (sin mareo). Config en `CONFIG.camaraAerea` (altura, distancia, inclinación, miraY).
+    PENDIENTE: confirmar en gafas que inclinar el dolly 60° no marea (si marea, dejar
+    el dolly solo elevado sin inclinar).
 
 ---
 
@@ -162,7 +172,10 @@ Funciones clave en `src/main.js` (nombres reales):
   Y vegetación), `alternarEstado`, `tempDeSuperficie`, `colorInferno`, `pintarTermico`,
   `pintarRealista`, `refrescarVisual`, `alternarTermico`, `actualizarAire`.
 - Hora: `cambiarHora`.
-- VR: `configurarMandosVR` (selectstart -> estado; squeezestart -> térmico).
+- Vista de cámara: `alternarVista`, `aplicarVista` (suelo/aérea; dolly en VR, animación
+  en escritorio), `miradorAereo`, `animarCamara`, `actualizarCamaraAnim`.
+- VR: `configurarMandosVR` (selectstart -> estado; squeezestart -> térmico),
+  `sondearBotonVista` (botón A/X -> vista, sondeado en el loop).
 - Panel: `crearPanel`, `dibujarPanel` (dibuja en canvas 2D; throttle ~4 Hz).
 - Bucle: `loop` (usa `renderer.setAnimationLoop`, requerido por WebXR).
 - Objeto `refs` guarda: cubiertas, andenes, arbolesSolucion, vegetacionSolucion,
@@ -209,6 +222,10 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
   pasto, franja de corredor verde). Edificios siguen por código con fachadas de ventanas
   (los .glb de edificios se pausaron, ver sección 2). PENDIENTE opcional: vehículos
   (falta bajar un Car Kit de Kenney), suelo con textura, mobiliario urbano.
+
+- **Vista aérea (toggle de cámara): ✅ HECHA.** Añadida al plan a petición del usuario.
+  Mirador elevado para apreciar las cubiertas frías y el contraste Hoy/Solución desde
+  arriba. Ver punto 10 de la sección 2. Falta confirmar en gafas que no marea.
 
 - **Fase 9 — Mejorar el modo térmico:** degradado continuo real en vez de teñir el material;
   bordes difusos entre zonas; transición animada al entrar/salir. *(Nada del usuario.)*

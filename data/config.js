@@ -56,6 +56,19 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
+  // Camara aerea (vista panoramica tipo "mirador"). Un toggle alterna entre
+  // la vista de SUELO (actual, a la altura de los ojos) y esta vista ELEVADA
+  // e inclinada, pensada para apreciar las cubiertas frias y el contraste
+  // Hoy/Solucion desde arriba. Ajustable sin tocar codigo.
+  // -----------------------------------------------------------
+  camaraAerea: {
+    altura: 45,          // m  a que altura se eleva el mirador
+    distancia: 55,       // m  cuanto se aleja hacia atras (eje +Z) para ver la manzana
+    inclinacionGrados: 60, // grados de cabeceo hacia abajo (0=horizonte, 90=cenital)
+    miraY: 8             // m  altura del punto al que apunta (centro de la manzana)
+  },
+
+  // -----------------------------------------------------------
   // Colores de las superficies en cada estado (modo "realista",
   // no termico). Hex. Se pueden ajustar al gusto.
   // -----------------------------------------------------------
