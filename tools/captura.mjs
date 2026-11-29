@@ -128,5 +128,18 @@ await page.waitForTimeout(1400);
 await page.screenshot({ path: `${SALIDA}/iter9_aerea_hoy.png` });
 console.log('captura: iter9_aerea_hoy');
 
+// --- Verificacion: VEHICULOS + HUMO (estado Hoy, modo REALISTA) ---
+// Asegurar modo realista (el bloque termico anterior pudo dejarlo activo).
+const enTermico = await page.evaluate(() => document.getElementById('btn-termico').textContent.includes('Termico'));
+if (enTermico) { await page.click('#btn-termico'); await page.waitForTimeout(300); }
+// Volver a vista suelo; ya estamos en Hoy. Vista baja de la calle para ver coches.
+await page.click('#btn-vista');          // volver a vista suelo
+await page.waitForTimeout(1200);
+await mirar('iter10_vehiculos_hoy', [8, 2.5, 50], [0, 1, -10]);
+// Cambiar a solucion: el humo debe desaparecer, los coches quedarse.
+await page.click('#btn-estado');
+await page.waitForTimeout(1400);
+await mirar('iter10_vehiculos_solucion', [8, 2.5, 50], [0, 1, -10]);
+
 console.log('\\nERRORES DE CONSOLA:', errores.length ? errores : 'ninguno');
 await browser.close();

@@ -52,5 +52,18 @@
       { "x": 10, "z": 10 },   { "x": 10, "z": 16 },   { "x": 10, "z": 22 },
       { "x": 10, "z": 28 },   { "x": 10, "z": 34 },   { "x": 10, "z": 40 }
     ]
+  },
+
+  "vehiculos": {
+    "_descripcion": "Vehiculos QUIETOS en la calzada (mismos en Hoy y Solucion). 'carril': '+z' va en el carril derecho (x~+3.5) mirando a +Z; '-z' en el izquierdo (x~-3.5) mirando a -Z. 'tipo' es el nombre del .glb en assets/vehiculos. Editable: anadir/quitar libremente.",
+    "posiciones": [
+      { "tipo": "truck",    "carril": "+z", "z": -40 },
+      { "tipo": "sedan",    "carril": "+z", "z": -14 },
+      { "tipo": "delivery", "carril": "+z", "z": 12 },
+      { "tipo": "taxi",     "carril": "+z", "z": 38 },
+      { "tipo": "van",      "carril": "-z", "z": -28 },
+      { "tipo": "sedan",    "carril": "-z", "z": 2 },
+      { "tipo": "taxi",     "carril": "-z", "z": 26 }
+    ]
   }
 }

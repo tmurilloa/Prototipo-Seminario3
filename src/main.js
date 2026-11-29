@@ -61,6 +61,8 @@ const refs = {
   andenes: [],          // mallas de los andenes
   arbolesSolucion: null, // grupo con los arboles nuevos (oculto en 'hoy')
   vegetacionSolucion: null, // grupo con arbustos/flores/pasto (solo en 'solucion')
+  vehiculos: null,      // grupo con los vehiculos quietos (ambos estados)
+  humo: null,           // sistema de particulas de humo (solo 'hoy')
   termicas: [],         // todas las mallas con temperatura (asfalto, andenes, cubiertas)
   aire: null           // plano con el efecto de aire ondulante sobre el asfalto
 };
@@ -163,6 +165,9 @@ async function init() {
   escalarArboles(refs.vegetacionSolucion, 0);
   scene.add(refs.arbolesSolucion);
   scene.add(refs.vegetacionSolucion);
+
+  // Vehiculos quietos en la calzada (mismos en Hoy y Solucion).
+  await construirVehiculos();
 
   // Aire ondulante (calima) sobre el asfalto, solo visible en 'hoy'.
   construirAire();
@@ -852,6 +857,152 @@ function itemAzar(x, z, tipos, alturaBase, variacion) {
   return { x, z, tipo, varia, giro: Math.random() * Math.PI * 2, alturaBase };
 }
 
+// -------------------------------------------------------------
+//  VEHICULOS .glb (quietos en la calzada) + HUMO de exhostos (solo Hoy)
+// -------------------------------------------------------------
+async function construirVehiculos() {
+  const cfg = CONFIG.vehiculos;
+  const defs = (manzana.vehiculos && manzana.vehiculos.posiciones) || [];
+  if (defs.length === 0) return;
+
+  // Textura compartida (colormap del Car Kit).
+  const textura = await new Promise((resolve) => {
+    new THREE.TextureLoader().load(cfg.carpeta + cfg.textura, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; resolve(t);
+    }, undefined, () => resolve(null));
+  });
+
+  // Cargar (y cachear) los modelos unicos usados.
+  const tipos = [...new Set(defs.map(d => d.tipo))];
+  const loader = new GLTFLoader();
+  const modelos = new Map();
+  await Promise.all(tipos.map(tipo => new Promise((resolve) => {
+    loader.load(cfg.carpeta + tipo + '.glb', (gltf) => {
+      modelos.set(tipo, gltf.scene); resolve();
+    }, undefined, () => { modelos.set(tipo, null); resolve(); });
+  })));
+
+  const grupoVeh = new THREE.Group();
+  const grupoHumo = new THREE.Group();
+  const emisores = [];   // puntos (x,y,z) de donde sale humo (tubos de escape)
+
+  defs.forEach(d => {
+    const plantilla = modelos.get(d.tipo);
+    if (!plantilla) return;
+    const v = plantilla.clone(true);
+
+    // Textura + sombras en todas las mallas.
+    v.traverse(o => {
+      if (o.isMesh) {
+        o.castShadow = true; o.receiveShadow = true;
+        o.material = o.material.clone();
+        if (textura) o.material.map = textura;
+        o.material.needsUpdate = true;
+      }
+    });
+
+    // El frente del modelo mira a +Z. En el carril '-z' se gira 180 grados.
+    const giro = (d.carril === '-z') ? Math.PI : 0;
+    v.rotation.y = giro;
+    v.updateMatrixWorld(true);
+
+    // Escalar al largo real objetivo (medido sobre el eje Z, el largo del coche).
+    // Un factor por tipo permite que los camiones (delivery) sean mas grandes.
+    const box = new THREE.Box3().setFromObject(v);
+    const size = new THREE.Vector3(); box.getSize(size);
+    const largo = Math.max(size.z, size.x);   // tras girar, el largo puede ir en x o z
+    const factorTipo = (cfg.escalaPorTipo && cfg.escalaPorTipo[d.tipo]) || 1;
+    const esc = (cfg.largoObjetivo * factorTipo) / (largo || 1);
+    v.scale.setScalar(esc);
+
+    // Posicionar: carril (x) segun sentido, z segun dato, apoyado en el suelo.
+    v.updateMatrixWorld(true);
+    const box2 = new THREE.Box3().setFromObject(v);
+    const x = (d.carril === '-z' ? -1 : 1) * cfg.carrilX;
+    v.position.set(x, -box2.min.y, d.z);
+    v.name = 'vehiculo';
+    grupoVeh.add(v);
+
+    // Punto emisor de humo: en la trasera del coche (lado opuesto al frente).
+    // Frente mira a +Z (carril +z) o -Z (carril -z, girado). La trasera es
+    // el extremo contrario, un poco por encima del suelo.
+    const largoFinal = cfg.largoObjetivo;
+    const traseraZ = d.z + (d.carril === '-z' ? +1 : -1) * (largoFinal / 2);
+    emisores.push(new THREE.Vector3(x + 0.4, 0.4, traseraZ));
+  });
+
+  scene.add(grupoVeh);
+  refs.vehiculos = grupoVeh;
+
+  // Humo de exhostos (solo visible en 'hoy').
+  refs.humo = construirHumo(emisores);
+  grupoHumo.add(refs.humo);
+  scene.add(grupoHumo);
+}
+
+// Sistema de particulas de humo: puntos grises que suben desde cada emisor y
+// se reinician al llegar arriba. Usa THREE.Points (barato). Solo visible en Hoy.
+function construirHumo(emisores) {
+  const h = CONFIG.vehiculos.humo;
+  const porE = h.porVehiculo;
+  const total = emisores.length * porE;
+  if (total === 0) return new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial());
+
+  const posiciones = new Float32Array(total * 3);
+  const datos = [];   // { base:Vector3, fase:0..1, velocidad } por particula
+
+  let i = 0;
+  emisores.forEach(base => {
+    for (let k = 0; k < porE; k++) {
+      const fase = Math.random();                 // progreso inicial escalonado
+      datos.push({ base, fase, vel: h.velocidad * (0.7 + Math.random() * 0.6) });
+      posiciones[i * 3] = base.x;
+      posiciones[i * 3 + 1] = base.y;
+      posiciones[i * 3 + 2] = base.z;
+      i++;
+    }
+  });
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posiciones, 3));
+
+  const mat = new THREE.PointsMaterial({
+    color: h.color,
+    size: h.tamano,
+    map: texturaRadial(0.0),    // puntito suave (parece humo, no cuadro duro)
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
+    sizeAttenuation: true
+  });
+
+  const puntos = new THREE.Points(geo, mat);
+  puntos.name = 'humo';
+  puntos.userData.humo = { datos, altura: h.altura };
+  return puntos;
+}
+
+// Anima el humo (llamado desde el loop, solo cuando esta visible). Cada
+// particula sube; al llegar a 'altura' reinicia abajo (bucle continuo).
+function actualizarHumo(dt) {
+  if (!refs.humo || !refs.humo.visible) return;
+  const info = refs.humo.userData.humo;
+  if (!info) return;
+  const pos = refs.humo.geometry.attributes.position;
+  const alt = info.altura;
+  info.datos.forEach((p, idx) => {
+    p.fase += (p.vel * dt) / alt;
+    if (p.fase > 1) p.fase -= 1;
+    const subida = p.fase * alt;
+    // Pequeno bamboleo lateral que crece con la altura (humo que se dispersa).
+    const disp = p.fase * 0.5;
+    pos.array[idx * 3]     = p.base.x + Math.sin(p.fase * 6.28 + idx) * disp;
+    pos.array[idx * 3 + 1] = p.base.y + subida;
+    pos.array[idx * 3 + 2] = p.base.z + Math.cos(p.fase * 6.28 + idx) * disp;
+  });
+  pos.needsUpdate = true;
+}
+
 // Respaldo por codigo (si fallan los .glb de arbol): troncos + copas simples.
 function construirArbolesRespaldo(posiciones, grupo) {
   const n = posiciones.length;
@@ -997,8 +1148,14 @@ function construirAire() {
 }
 
 // Muestra el aire solo cuando tiene sentido: estado 'hoy' y modo realista.
+// Tambien controla el humo de exhostos (solo 'hoy' realista) y la visibilidad
+// de los vehiculos (ocultos en modo termico, no tienen temperatura).
 function actualizarAire() {
   if (refs.aire) refs.aire.visible = (estadoActual === 'hoy' && !modoTermico);
+  // Humo: solo en 'hoy' y modo realista (en solucion la vegetacion "lo limpia").
+  if (refs.humo) refs.humo.visible = (estadoActual === 'hoy' && !modoTermico);
+  // Vehiculos: visibles en ambos estados, pero ocultos en modo termico.
+  if (refs.vehiculos) refs.vehiculos.visible = !modoTermico;
 }
 
 // =============================================================
@@ -1553,6 +1710,7 @@ function loop() {
   if (refs.aire && refs.aire.visible) {
     refs.aire.material.uniforms.uTime.value = clock.elapsedTime;
   }
+  actualizarHumo(dt);      // humo de exhostos (solo visible en Hoy)
   renderer.render(scene, camera);
 }
 

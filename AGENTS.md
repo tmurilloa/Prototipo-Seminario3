@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-9 completas)
+## 2. Estado actual (iteraciones 1-10 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -95,6 +95,18 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
     (sin mareo). Config en `CONFIG.camaraAerea` (altura, distancia, inclinación, miraY).
     PENDIENTE: confirmar en gafas que inclinar el dolly 60° no marea (si marea, dejar
     el dolly solo elevado sin inclinar).
+11. **Vehículos + humo de exhostos:** 7 vehículos .glb QUIETOS en la calzada (Kenney
+    Car Kit, CC0): delivery, sedan, taxi, truck, van, repartidos en los dos carriles
+    (`'+z'` x=+3.5 mirando +Z; `'-z'` x=-3.5 girado 180°). Los **mismos en Hoy y
+    Solución**; se **ocultan en modo térmico**. Escala por tipo en
+    `CONFIG.vehiculos.escalaPorTipo` (delivery ×1.5). Posiciones en `manzana.json`
+    (`vehiculos.posiciones`). Función `construirVehiculos`.
+    - **Humo de exhostos**: partículas (`THREE.Points` con textura radial) que suben
+      desde la trasera de cada coche. Visible SOLO en Hoy + realista (en Solución la
+      vegetación "limpia el aire"). Funciones `construirHumo` / `actualizarHumo`;
+      config en `CONFIG.vehiculos.humo`. Ligero para VR (14 partículas/coche).
+    - Los vehículos usan textura externa `assets/vehiculos/Textures/colormap.png`.
+    - `assets/vehiculos/` limpiado: solo los 5 .glb usados + la textura (~944 KB).
 
 ---
 
@@ -145,6 +157,7 @@ data/config.js        CONFIG: proyecto, temperaturas, escena, colores, cielo, fa
 libs/three/           Copia local de three.module.js + addons (PointerLockControls,
                       VRButton, GLTFLoader, utils/BufferGeometryUtils).
 assets/naturaleza/    Los 14 .glb en uso (árboles, arbustos, flores, pasto). SE PUBLICA.
+assets/vehiculos/     5 .glb (delivery, sedan, taxi, truck, van) + Textures/colormap.png. SE PUBLICA.
 tools/                Herramientas internas (capturas, inspección .glb). NO se publican.
 README.md             Cómo correr local y publicar en HTTPS.
 .gitignore            Excluye node_modules y _guardado-glb-edificios/ (respaldo en pausa).
@@ -165,6 +178,8 @@ Funciones clave en `src/main.js` (nombres reales):
   `plantillasArbol`), `construirArboles` (mezcla ponderada por tipo),
   `construirVegetacionExtra` (arbustos/flores/pasto/franja), `itemAzar`,
   `filtrarPosicionesLejos`, `construirArbolesRespaldo` (si fallan los .glb).
+- Vehículos .glb: `construirVehiculos` (quietos, textura compartida, escala por tipo),
+  `construirHumo` / `actualizarHumo` (partículas de humo, solo Hoy).
 - Animación: `animar`, `actualizarAnimaciones`, `suave` (easing), `escalarArboles`
   (crecimiento por instancing; también anima la franja de césped por opacidad).
   Token `transicionId` cancela transiciones.
@@ -179,7 +194,8 @@ Funciones clave en `src/main.js` (nombres reales):
 - Panel: `crearPanel`, `dibujarPanel` (dibuja en canvas 2D; throttle ~4 Hz).
 - Bucle: `loop` (usa `renderer.setAnimationLoop`, requerido por WebXR).
 - Objeto `refs` guarda: cubiertas, andenes, arbolesSolucion, vegetacionSolucion,
-  termicas, aire. Las superficies con temperatura llevan `userData.tipoTermico`.
+  vehiculos, humo, termicas, aire. Las superficies con temperatura llevan
+  `userData.tipoTermico`.
 
 ---
 
@@ -220,8 +236,8 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
 - **Fase 8 — Assets con más detalle: ✅ MAYORMENTE HECHA.** Árboles .glb (Kenney, CC0)
   con instancing y mezcla de tipos; vegetación extra en "solución" (arbustos, flores,
   pasto, franja de corredor verde). Edificios siguen por código con fachadas de ventanas
-  (los .glb de edificios se pausaron, ver sección 2). PENDIENTE opcional: vehículos
-  (falta bajar un Car Kit de Kenney), suelo con textura, mobiliario urbano.
+  (los .glb de edificios se pausaron, ver sección 2). Vehículos ✅ HECHOS (ver punto 11).
+  PENDIENTE opcional: suelo con textura, mobiliario urbano.
 
 - **Vista aérea (toggle de cámara): ✅ HECHA.** Añadida al plan a petición del usuario.
   Mirador elevado para apreciar las cubiertas frías y el contraste Hoy/Solución desde

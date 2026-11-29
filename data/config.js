@@ -165,5 +165,29 @@ export const CONFIG = {
       centroX: 10,       // m  posicion en x (coincide con la hilera de arboles)
       margenLargo: 6     // m  cuanto se acorta respecto al largo de la avenida
     }
+  },
+
+  // -----------------------------------------------------------
+  // Vehiculos .glb (Kenney Car Kit, CC0). QUIETOS en la calzada, los mismos en
+  // Hoy y Solucion. Se ocultan en modo termico (no tienen temperatura). El humo
+  // de los exhostos se ve SOLO en "Hoy". Posiciones en data/manzana.json.
+  // -----------------------------------------------------------
+  vehiculos: {
+    carpeta: './assets/vehiculos/',
+    textura: 'Textures/colormap.png',
+    largoObjetivo: 4.6,   // m  largo real al que se escala cada vehiculo (base)
+    carrilX: 3.5,         // m  desplazamiento del centro del carril respecto al eje
+    // Factor de escala por tipo (multiplica el largoObjetivo). Util para que los
+    // vehiculos grandes (camiones) no queden igualados a los autos pequenos.
+    escalaPorTipo: {
+      delivery: 1.5       // el furgon de reparto, 50% mas grande que un auto
+    },
+    humo: {
+      porVehiculo: 14,    // particulas de humo por vehiculo (ligero para VR)
+      color: 0x555555,    // gris del humo
+      tamano: 1.3,        // m  tamano de cada particula (visible a distancia de calle)
+      altura: 2.2,        // m  cuanto sube el humo antes de desvanecerse
+      velocidad: 0.5      // m/s  velocidad de ascenso
+    }
   }
 };
