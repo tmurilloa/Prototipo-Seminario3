@@ -208,6 +208,10 @@ async function init() {
   // Aplicar el estado inicial ('hoy') sin animacion.
   aplicarEstado('hoy', true);
 
+  // Vista inicial AEREA (mejor primera impresion: se ve toda la manzana).
+  // Instantanea (sin animacion) al arrancar.
+  aplicarVista('aerea', true);
+
   // ---- Eventos de ventana -----------------------------------
   window.addEventListener('resize', onResize);
 
@@ -2083,7 +2087,7 @@ function alternarVista() {
 // Aplica la vista. En ESCRITORIO mueve/orienta la camara (animado). En VR
 // mueve el DOLLY (salto seco, para no marear): el casco sigue controlando la
 // cabeza, pero partiendo del punto elevado e inclinado.
-function aplicarVista(vista) {
+function aplicarVista(vista, instantaneo = false) {
   vistaActual = vista;
   actualizarPines();   // los pines solo se ven en vista aerea
   const esAerea = (vista === 'aerea');
@@ -2112,8 +2116,17 @@ function aplicarVista(vista) {
     // Soltar el raton (si estaba capturado) y colocar la camara en el mirador.
     if (controls.isLocked) controls.unlock();
     const { pos, mira } = miradorAereo();
-    // Animar el desplazamiento de la camara (1 s) para que no sea un salto brusco.
-    animarCamara(pos, mira, 1.0);
+    if (instantaneo) {
+      // Colocacion directa (p.ej. al arrancar la simulacion en vista aerea).
+      camaraAnim.activa = false;
+      const d = camera.parent;
+      if (d) { d.position.set(0, 0, 0); d.rotation.set(0, 0, 0); }
+      camera.position.copy(pos);
+      camera.lookAt(mira);
+    } else {
+      // Animar el desplazamiento de la camara (1 s) para que no sea un salto brusco.
+      animarCamara(pos, mira, 1.0);
+    }
   } else {
     // Volver al suelo: cancelar animacion y recolocar en el centro.
     camaraAnim.activa = false;

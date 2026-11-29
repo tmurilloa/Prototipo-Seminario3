@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-12 completas)
+## 2. Estado actual (iteraciones 1-13 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -93,6 +93,9 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
     loop vía `sondearBotonVista`). En escritorio la transición es **animada** (1 s,
     `animarCamara`/`actualizarCamaraAnim`); en VR es **salto seco** moviendo el `dolly`
     (sin mareo). Config en `CONFIG.camaraAerea` (altura, distancia, inclinación, miraY).
+    La simulacion ARRANCA en vista aerea (en escritorio, instantanea via
+    `aplicarVista('aerea', true)`; mejor primera impresion). En VR el arranque sigue
+    siendo a nivel de suelo (se sube a aerea con el boton A/X).
     PENDIENTE: confirmar en gafas que inclinar el dolly 60° no marea (si marea, dejar
     el dolly solo elevado sin inclinar).
 11. **Vehículos + humo de exhostos:** 7 vehículos .glb QUIETOS en la calzada (Kenney
@@ -144,6 +147,16 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
       Se afinan en la Fase 12 (datos reales).
     - PENDIENTE: confirmar en gafas el tamano/distancia del panel de detalle (20 m
       frente a la camara) y de los pines.
+14. **Ambiente y texturas (Fase 11):**
+    - **Montañas** del valle (este/oeste, 3 capas de verde por distancia). `construirMontanas`,
+      `CONFIG.montanas`.
+    - **Texturas procedurales** (canvas, sin imagenes externas): ladrillo en edificios,
+      manchas en el suelo, adoquin en andenes. `texturaLadrillo`, `texturaManchas`,
+      `texturaAdoquin`, `CONFIG.texturas`. Anden ensanchado a 8 m y edificios a x +-26.
+    - **Ventanas azul-cristal** que reflejan el cielo segun la hora (azul dia / dorado tarde).
+    - **Mobiliario urbano**: postes, bancas, semaforos. `construirMobiliario`, `CONFIG.mobiliario`.
+    - **Transicion animada del termico**: fundido 0.6 s (uniform `uMezcla` + `uColorReal`
+      por tipo). `animarFundidoTermico`, `setMezclaTermica`, `colorAproxMaterial`.
 
 ---
 
@@ -204,10 +217,12 @@ _guardado-glb-edificios/  Respaldo (ignorado): código + modelos .glb de edifici
 Funciones clave en `src/main.js` (nombres reales):
 - `init()` — arranca todo (async: espera modelos .glb); al final define
   `window.__debug(pos,lookAt)` y `window.__hora(h)` SOLO para la herramienta de capturas.
-- Construcción: `construirCielo` (domo degradado + sol), `construirLuces`,
+- Construcción: `construirCielo` (domo degradado + sol), `construirMontanas` (valle),
+  `construirLuces`,
   `posicionarSolPorHora` (mueve sol, cielo y astro según la hora), `construirSuelo`,
-  `construirAvenidaYAndenes`, `construirEdificios` (cajas + fachadas por código),
-  `construirAire`.
+  `construirAvenidaYAndenes`, `construirEdificios` (cajas + ladrillo + fachadas),
+  `construirAire`, `construirMobiliario` (postes/bancas/semaforos).
+- Texturas procedurales: `texturaLadrillo`, `texturaManchas`, `texturaAdoquin`, `texturaRadial`.
 - Cielo/sol: `texturaRadial` (glow), `sombraContacto` + `texturaSombraContacto`.
 - Fachadas por código: `repartirAberturas`, `crearVentanasInstanciadas`,
   `crearPuertasInstanciadas`, `actualizarVentanas`.
@@ -298,26 +313,31 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
   VR cambiar la hora es incomodo, no valia la pena). Opcional futuro: comparación
   antes/después más explícita.
 
-- **Fase 11 — Pulido de ambiente (REORGANIZADA, en curso).** Opcionales que mejoran
-  realismo/ambiente. Orden por impacto:
-  - **11a — Montañas** del valle de Aburrá (laderas este/oeste, degradado de verdes
-    por distancia; mas pequenas hacia norte/sur). Cierra el "cuadrado flotante" que se
-    veia desde la vista aerea. [EN CURSO]
-  - **11b — Texturas procedurales** (dibujadas por codigo, ligeras, estilo maqueta):
-    ladrillo en edificios, ventanas/balcones, suelo, adoquin en andenes.
-  - **11c — Mobiliario urbano** (postes de luz, bancas, semaforos) por codigo + instancing.
-  - **11d — Transicion animada al entrar/salir del modo termico** (ahora es seco).
-  - DESCARTADO: comparacion antes/despues (ya es muy explicita con el toggle+termico+pines);
-    edificios .glb (los de codigo + futuras texturas bastan).
+- **Fase 11 — Pulido de ambiente: ✅ COMPLETA.** Opcionales que mejoran realismo/ambiente.
+  - **11a — Montañas** del valle de Aburrá: laderas este/oeste en 3 capas con verdes mas
+    oscuros por distancia, mas bajas hacia norte/sur. Conos low-poly, sin texturas.
+    Config `CONFIG.montanas`. Cierran el "cuadrado flotante".
+  - **11b — Texturas procedurales** (dibujadas por codigo, ligeras): ladrillo en edificios
+    (`texturaLadrillo`), suelo con manchas (`texturaManchas`), adoquin en andenes
+    (`texturaAdoquin`). Anden ensanchado (6->8 m) y edificios alejados (x +-23 -> +-26)
+    para que quepa la vegetacion. Ventanas azul-cristal que "reflejan" el cielo
+    (azul de dia, dorado al atardecer, via `actualizarVentanas`). Config `CONFIG.texturas`.
+  - **11c — Mobiliario urbano**: postes de luz, bancas y semaforos por codigo, en el borde
+    del anden, en ambos estados, teñibles en termico. `construirMobiliario`,
+    `crearPoste`/`crearBanca`/`crearSemaforo`. Config `CONFIG.mobiliario`.
+  - **11d — Transicion animada del termico**: fundido de 0.6 s entre realista y termico
+    (uniform `uMezcla` en el shader + `uColorReal` por tipo). `animarFundidoTermico`,
+    `setMezclaTermica`. Funciona en VR (no es post-proceso).
+  - DESCARTADO: balcones (se probaron, no aportaban, se quitaron); comparacion
+    antes/despues (ya explicita); edificios .glb.
 
-- **Verificacion VR (antigua Fase 11, pendiente de la sesion del usuario con la Quest 3).**
-  No es implementacion: con las dos camaras (suelo + aerea) el recorrido ya tiene sentido,
-  no hace falta recorrido guiado. Checklist a confirmar en gafas:
+- **Verificacion VR (pendiente de la sesion del usuario con la Quest 3).**
+  No es implementacion: con las dos camaras (suelo + aerea) el recorrido ya tiene sentido.
+  Checklist a confirmar en gafas:
   - ¿Marea la vista aerea inclinada 60°? (si marea, dejar el dolly solo elevado).
   - ¿Funciona el boton A/X del mando para la vista?
-  - ¿Rinde bien el humo de los exhostos?
-  - ¿Tamano/distancia correctos del panel de detalle de los pines (20 m) y del panel
-    de datos general?
+  - ¿Rinde bien el humo de los exhostos y la escena ya cargada (montañas, mobiliario)?
+  - ¿Tamano/distancia correctos del panel de detalle de los pines (20 m) y del panel general?
 
 - **Fase 12 — Pasar de genérico a su proyecto:** manzana real (reemplaza manzana.json);
   fotos del sector para colores/árboles/andén; cifras y temperaturas afinadas en config.js
