@@ -29,7 +29,7 @@ Datos del proyecto (ya reflejados en `data/config.js`, son ilustrativos):
 
 ---
 
-## 2. Estado actual (iteraciones 1-10 completas)
+## 2. Estado actual (iteraciones 1-12 completas)
 
 Todo lo siguiente funciona y está auto-revisado con capturas headless:
 
@@ -37,8 +37,8 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
    (2-8 pisos) extruidos con cubierta separada, árboles con *instancing*.
 2. Toggle **Hoy / Con la solución**: cubiertas frías (claras), andenes claros de alto
    albedo, aparecen árboles nuevos. Botón en pantalla, tecla **E**, y gatillo del mando VR.
-3. **Modo térmico**: paleta tipo inferno por temperatura de superficie. Botón, tecla **T**,
-   botón lateral (squeeze) del mando. **Pendiente de mejora** (ver Fase 9: se ve "plano").
+3. **Modo térmico** (REWORK completo, Fase 9 hecha): termografía por **shader**.
+   Botón, tecla **T**, squeeze del mando. Ver punto 12.
 4. **Panel de datos**: un canvas 2D que sirve a la vez como HUD en pantalla (abajo-izq) y
    como textura de un plano flotante 3D (visible en VR). Muestra temperatura mirada
    (raycast), cifras del proyecto, reducción esperada y nota "valores ILUSTRATIVOS".
@@ -77,7 +77,7 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
    - **Vegetación extra SOLO en solución** (refuerza el contraste): arbustos y flores
      alrededor de cada árbol, pasto por los andenes, y una **franja de césped
      continua** (corredor verde) bajo cada hilera. Todo .glb instanciado, aparece y
-     crece en la transición. Se **oculta en modo térmico** (no tiene temperatura).
+     crece en la transición. En modo térmico se tiñe en frío (ver punto 12).
      Función `construirVegetacionExtra`; config en `CONFIG.vegetacion`.
    - `GLTFLoader` copiado a `libs/three/addons/loaders/` (+ `utils/BufferGeometryUtils.js`),
      para mantener "todo local".
@@ -98,7 +98,7 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
 11. **Vehículos + humo de exhostos:** 7 vehículos .glb QUIETOS en la calzada (Kenney
     Car Kit, CC0): delivery, sedan, taxi, truck, van, repartidos en los dos carriles
     (`'+z'` x=+3.5 mirando +Z; `'-z'` x=-3.5 girado 180°). Los **mismos en Hoy y
-    Solución**; se **ocultan en modo térmico**. Escala por tipo en
+    Solución**; en modo térmico se tiñen tibios (ver punto 12). Escala por tipo en
     `CONFIG.vehiculos.escalaPorTipo` (delivery ×1.5). Posiciones en `manzana.json`
     (`vehiculos.posiciones`). Función `construirVehiculos`.
     - **Humo de exhostos**: partículas (`THREE.Points` con textura radial) que suben
@@ -107,6 +107,43 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
       config en `CONFIG.vehiculos.humo`. Ligero para VR (14 partículas/coche).
     - Los vehículos usan textura externa `assets/vehiculos/Textures/colormap.png`.
     - `assets/vehiculos/` limpiado: solo los 5 .glb usados + la textura (~944 KB).
+12. **Modo térmico REWORK (Fase 9 hecha) — termografía por shader.** Reemplaza el
+    teñido plano anterior. En vez de poner un color fijo por material, en modo térmico
+    cada superficie cambia a un `ShaderMaterial` (`materialTermico`) que calcula el
+    color por píxel con la paleta inferno. Claves:
+    - **Gradiente continuo + ruido** por posición mundial → aspecto de termografía
+      real (manchas de calor, no planas).
+    - **Todo teñido** (no quedan partes con color normal): asfalto/andenes/cubiertas
+      (su temperatura), **paredes de edificios** (tibias, con gradiente vertical: más
+      calientes abajo), **árboles y vegetación** (frías, moradas → "lo verde está
+      fresco"), **coches** (tibios). Cada grupo se marca con `userData.termico`
+      (temp, gradiente...) y se tiñe recorriendo la escena (`aplicarTermicoEscena`).
+    - **Enfriamiento bajo los árboles** (el efecto estrella): el asfalto y andenes
+      cercanos a un árbol de la solución salen más fríos (sombra fresca). El shader
+      recibe las posiciones de los árboles (`posArbolesTermico`, uniform array, tope
+      `MAX_ARBOLES_TERMICO=40`) y baja la temperatura según la cercanía. Solo activo
+      en estado Solución (en Hoy nArboles=0).
+    - **FIX importante:** el vertexShader del material térmico ignoraba
+      `instanceMatrix`, así que en térmico TODAS las instancias de árbol caían en el
+      origen (árbol en mitad de la calle). Resuelto con `#ifdef USE_INSTANCING` +
+      `instanceMatrix * posLocal`.
+    - Al salir de térmico, `pintarRealista` restaura el material realista guardado.
+    - Config en `CONFIG.temperaturas`: temps por tipo (paredEdificio, vegetacion,
+      vehiculo), `ruidoAmplitud/ruidoEscala`, `enfriamientoArbol/radioEnfriamiento`,
+      `escalaMin` bajada a 32 para que el verde frío se distinga.
+13. **Puntos de interes / carteles (Fase 10 hecha).** Tres pines informativos sobre
+    las partes de la solucion: Cubiertas frias, Andenes de alto albedo, Arborizacion.
+    - Pin = sprite billboard (gota de color + titulo), funciones `construirPuntosInteres`
+      / `crearPinTitulo`. Solo visibles en **estado solucion Y vista aerea**
+      (`actualizarPines`); en el suelo no se veian bien (el de cubiertas quedaba oculto).
+    - Al **mirar** un pin con la mirilla central (raycast), aparece un **panel de
+      detalle** grande (plano con textura canvas) flotando frente a la camara, con las
+      lineas de info del componente. Funciones `crearPanelDetalle` / `dibujarPanelDetalle`
+      / `actualizarPinMirado` (en el loop). Sirve igual en VR (apuntar con la cabeza).
+    - Datos ILUSTRATIVOS en `CONFIG.puntosInteres` (titulo, pos, color, detalle[]).
+      Se afinan en la Fase 12 (datos reales).
+    - PENDIENTE: confirmar en gafas el tamano/distancia del panel de detalle (20 m
+      frente a la camara) y de los pines.
 
 ---
 
@@ -184,13 +221,20 @@ Funciones clave en `src/main.js` (nombres reales):
   (crecimiento por instancing; también anima la franja de césped por opacidad).
   Token `transicionId` cancela transiciones.
 - Estado/modo: `aplicarEstado(estado, instantaneo)` (anima o salta; maneja árboles
-  Y vegetación), `alternarEstado`, `tempDeSuperficie`, `colorInferno`, `pintarTermico`,
+  Y vegetación), `alternarEstado`, `tempDeSuperficie`, `pintarTermico`,
   `pintarRealista`, `refrescarVisual`, `alternarTermico`, `actualizarAire`.
+- Térmico (shader): `materialTermico(temp, opts)` crea el ShaderMaterial térmico;
+  `aplicarTermicoEscena(activar)` tiñe/restaura paredes, árboles, vegetación y coches;
+  `configTermica(obj)` busca la config térmica en el objeto o un ancestro. Constantes
+  GLSL `INFERNO_GLSL` y `RUIDO_GLSL`. (La función JS `colorInferno` quedó sin uso.)
 - Hora: `cambiarHora`.
 - Vista de cámara: `alternarVista`, `aplicarVista` (suelo/aérea; dolly en VR, animación
   en escritorio), `miradorAereo`, `animarCamara`, `actualizarCamaraAnim`.
 - VR: `configurarMandosVR` (selectstart -> estado; squeezestart -> térmico),
   `sondearBotonVista` (botón A/X -> vista, sondeado en el loop).
+- Puntos de interés: `construirPuntosInteres`, `crearPinTitulo`, `actualizarPines`
+  (visibilidad), `crearPanelDetalle`, `dibujarPanelDetalle`, `actualizarPinMirado`
+  (panel de detalle al mirar, en el loop).
 - Panel: `crearPanel`, `dibujarPanel` (dibuja en canvas 2D; throttle ~4 Hz).
 - Bucle: `loop` (usa `renderer.setAnimationLoop`, requerido por WebXR).
 - Objeto `refs` guarda: cubiertas, andenes, arbolesSolucion, vegetacionSolucion,
@@ -243,12 +287,16 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
   Mirador elevado para apreciar las cubiertas frías y el contraste Hoy/Solución desde
   arriba. Ver punto 10 de la sección 2. Falta confirmar en gafas que no marea.
 
-- **Fase 9 — Mejorar el modo térmico:** degradado continuo real en vez de teñir el material;
-  bordes difusos entre zonas; transición animada al entrar/salir. *(Nada del usuario.)*
+- **Fase 9 — Mejorar el modo térmico: ✅ HECHA.** Termografía por shader: gradiente
+  continuo + ruido, todo teñido (paredes, vegetación fría, coches), y enfriamiento del
+  suelo bajo los árboles. Ver punto 12 de la sección 2.
+  PENDIENTE opcional: transición animada al entrar/salir del térmico (ahora es seco).
 
-- **Fase 10 — Que demuestre la solución:** temperatura ligada a la hora (pico al mediodía,
-  idea del usuario); carteles flotantes en puntos clave; comparación antes/después.
-  *(Nada del usuario.)*
+- **Fase 10 — Que demuestre la solución: ✅ HECHA (carteles).** Tres pines informativos
+  sobre las partes de la solución (cubiertas frías, andenes, arborización), con panel de
+  detalle al mirarlos. Ver punto 13. La "temperatura ligada a la hora" se DESCARTO (en
+  VR cambiar la hora es incomodo, no valia la pena). Opcional futuro: comparación
+  antes/después más explícita.
 
 - **Fase 11 — VR pulido:** recorrido guiado corto por teletransporte entre 2-3 puntos;
   ajuste de legibilidad del panel y escala en gafas. *(Necesita: modelo de gafas.)*

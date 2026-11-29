@@ -27,6 +27,9 @@ let modoTermico = false;
 // Vista de camara: 'suelo' (altura de ojos) o 'aerea' (mirador elevado).
 let vistaActual = 'suelo';
 let dolly = null;             // grupo que contiene la camara (para VR y vista aerea)
+// Posiciones (x,z) de los arboles de la solucion, para que el shader termico
+// enfrie el suelo cercano (sombra fresca de los arboles). Se llena en init.
+let posArbolesTermico = [];
 // Referencia al sol (luz direccional) y hora actual del dia.
 let sol = null;
 let horaActual = CONFIG.escena.horaInicial;
@@ -63,6 +66,7 @@ const refs = {
   vegetacionSolucion: null, // grupo con arbustos/flores/pasto (solo en 'solucion')
   vehiculos: null,      // grupo con los vehiculos quietos (ambos estados)
   humo: null,           // sistema de particulas de humo (solo 'hoy')
+  puntosInteres: null,  // grupo con los pines informativos (solo 'solucion')
   termicas: [],         // todas las mallas con temperatura (asfalto, andenes, cubiertas)
   aire: null           // plano con el efecto de aire ondulante sobre el asfalto
 };
@@ -142,6 +146,7 @@ async function init() {
 
   // Arboles de HOY (siempre visibles).
   const arbolesHoy = construirArboles(manzana.arboles.posiciones);
+  arbolesHoy.userData.termico = { temp: CONFIG.temperaturas.vegetacion };
   scene.add(arbolesHoy);
 
   // Arboles NUEVOS de la solucion (visibles solo en estado 'solucion').
@@ -152,7 +157,9 @@ async function init() {
     manzana.arboles.posiciones,
     5.0   // distancia minima (m) a un arbol de hoy
   );
+  posArbolesTermico = posSolucion;   // para el enfriamiento termico bajo arboles
   refs.arbolesSolucion = construirArboles(posSolucion);
+  refs.arbolesSolucion.userData.termico = { temp: CONFIG.temperaturas.vegetacion };
   refs.arbolesSolucion.visible = false;
   escalarArboles(refs.arbolesSolucion, 0); // empiezan "sin crecer" para la transicion
   scene.add(refs.arbolesSolucion);
@@ -161,6 +168,7 @@ async function init() {
   // torno a los arboles de la solucion y por los andenes. Solo visible en
   // 'solucion' y crece en la transicion igual que los arboles.
   refs.vegetacionSolucion = construirVegetacionExtra(posSolucion);
+  refs.vegetacionSolucion.userData.termico = { temp: CONFIG.temperaturas.vegetacion };
   refs.vegetacionSolucion.visible = false;
   escalarArboles(refs.vegetacionSolucion, 0);
   scene.add(refs.arbolesSolucion);
@@ -168,6 +176,9 @@ async function init() {
 
   // Vehiculos quietos en la calzada (mismos en Hoy y Solucion).
   await construirVehiculos();
+
+  // Puntos de interes (carteles de la solucion). Solo visibles en 'solucion'.
+  construirPuntosInteres();
 
   // Aire ondulante (calima) sobre el asfalto, solo visible en 'hoy'.
   construirAire();
@@ -506,6 +517,11 @@ function construirEdificios() {
     edificio.castShadow = true;
     edificio.receiveShadow = true;
     edificio.name = 'edificio';
+    // Datos para el modo termico: pared tibia con gradiente vertical.
+    edificio.userData.termico = {
+      temp: CONFIG.temperaturas.paredEdificio,
+      gradiente: 6, alturaMin: 0, alturaMax: altura
+    };
     scene.add(edificio);
 
     // Sombra de contacto bajo el edificio (un poco mas grande que su base).
@@ -932,6 +948,7 @@ async function construirVehiculos() {
   });
 
   scene.add(grupoVeh);
+  grupoVeh.userData.termico = { temp: CONFIG.temperaturas.vehiculo };
   refs.vehiculos = grupoVeh;
 
   // Humo de exhostos (solo visible en 'hoy').
@@ -1003,7 +1020,140 @@ function actualizarHumo(dt) {
   pos.needsUpdate = true;
 }
 
-// Respaldo por codigo (si fallan los .glb de arbol): troncos + copas simples.
+// -------------------------------------------------------------
+//  PUNTOS DE INTERES (carteles informativos de la solucion)
+// -------------------------------------------------------------
+// Cada punto es un pin flotante (sprite billboard) con el TITULO siempre
+// visible. Al mirarlo (paso 2), se despliega el panel con los detalles.
+// Solo visibles en estado 'solucion'.
+function construirPuntosInteres() {
+  const grupo = new THREE.Group();
+  (CONFIG.puntosInteres || []).forEach(pi => {
+    const sprite = crearPinTitulo(pi);
+    sprite.position.set(pi.pos[0], pi.pos[1], pi.pos[2]);
+    sprite.userData.pi = pi;          // datos para el panel de detalle
+    grupo.add(sprite);
+  });
+  grupo.visible = false;              // solo en 'solucion' + vista aerea
+  scene.add(grupo);
+  refs.puntosInteres = grupo;
+
+  // Panel de detalle (un plano con textura canvas) que aparece al mirar un pin.
+  crearPanelDetalle();
+}
+
+// Crea el plano del panel de detalle (oculto por defecto). Reutiliza un canvas
+// que se redibuja con los datos del pin mirado.
+const panelDet = { canvas: null, ctx: null, textura: null, malla: null, idActual: null };
+function crearPanelDetalle() {
+  const W = 680, H = 360;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  panelDet.canvas = canvas;
+  panelDet.ctx = canvas.getContext('2d');
+  panelDet.textura = new THREE.CanvasTexture(canvas);
+  panelDet.textura.colorSpace = THREE.SRGBColorSpace;
+  const ratio = H / W;
+  const ancho3D = 18;                 // metros (grande, legible desde el mirador)
+  const mat = new THREE.MeshBasicMaterial({
+    map: panelDet.textura, transparent: true, depthTest: false, depthWrite: false
+  });
+  panelDet.malla = new THREE.Mesh(new THREE.PlaneGeometry(ancho3D, ancho3D * ratio), mat);
+  panelDet.malla.renderOrder = 10;    // sobre todo lo demas
+  panelDet.malla.visible = false;
+  scene.add(panelDet.malla);
+}
+
+// Dibuja el panel de detalle con los datos de un punto de interes.
+function dibujarPanelDetalle(pi) {
+  const ctx = panelDet.ctx, W = panelDet.canvas.width, H = panelDet.canvas.height;
+  const col = '#' + new THREE.Color(pi.color).getHexString();
+  ctx.clearRect(0, 0, W, H);
+  // Fondo.
+  ctx.fillStyle = 'rgba(16, 32, 44, 0.95)';
+  redondeado(ctx, 6, 6, W - 12, H - 12, 18);
+  ctx.fill();
+  // Barra de acento con el color del punto.
+  ctx.fillStyle = col;
+  redondeado(ctx, 6, 6, W - 12, 56, 18);
+  ctx.fill();
+  // Titulo.
+  ctx.fillStyle = '#0c2330';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(pi.titulo, 28, 36);
+  // Lineas de detalle.
+  let y = 96;
+  ctx.font = '20px system-ui, sans-serif';
+  pi.detalle.forEach(linea => {
+    ctx.fillStyle = col;
+    ctx.fillText('•', 28, y);
+    ctx.fillStyle = '#e6edf2';
+    ctx.fillText(linea, 52, y);
+    y += 40;
+  });
+  // Nota de valores ilustrativos.
+  ctx.fillStyle = '#ffb35c';
+  ctx.font = 'italic 15px system-ui, sans-serif';
+  ctx.fillText('Valores ILUSTRATIVOS / estimados.', 28, H - 28);
+  panelDet.textura.needsUpdate = true;
+}
+
+// Dibuja el pin: un globo/gota de ubicacion con el color del punto y una
+// etiqueta con el titulo debajo. Devuelve un Sprite (siempre mira a camara).
+function crearPinTitulo(pi) {
+  const W = 420, H = 200;   // mas ancho para que quepan titulos largos
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+
+  const colHex = '#' + new THREE.Color(pi.color).getHexString();
+
+  // --- Pin (gota) en la parte superior ---
+  const cx = W / 2, cy = 56, r = 30;
+  g.fillStyle = colHex;
+  g.strokeStyle = 'rgba(0,0,0,0.45)';
+  g.lineWidth = 4;
+  g.beginPath();
+  // Circulo + punta hacia abajo (forma de marcador de mapa).
+  g.arc(cx, cy, r, Math.PI * 0.15, Math.PI * 0.85, true);
+  g.lineTo(cx, cy + r + 22);
+  g.closePath();
+  g.fill(); g.stroke();
+  // Punto blanco central del pin.
+  g.fillStyle = 'rgba(255,255,255,0.95)';
+  g.beginPath(); g.arc(cx, cy, 11, 0, Math.PI * 2); g.fill();
+
+  // --- Etiqueta de titulo (caja redondeada) debajo ---
+  // Ajustar el tamano de fuente para que el titulo quepa en el ancho.
+  let fs = 26;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  do {
+    g.font = `bold ${fs}px system-ui, sans-serif`;
+    if (g.measureText(pi.titulo).width <= W - 40) break;
+    fs -= 1;
+  } while (fs > 14);
+  const tw = g.measureText(pi.titulo).width;
+  const bw = Math.min(W - 6, tw + 36), bh = 44;
+  const bx = (W - bw) / 2, by = H - bh - 8;
+  g.fillStyle = 'rgba(16, 32, 44, 0.92)';
+  redondeado(g, bx, by, bw, bh, 12);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.fillText(pi.titulo, W / 2, by + bh / 2 + 1);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({
+    map: tex, transparent: true, depthTest: true, depthWrite: false
+  });
+  const sprite = new THREE.Sprite(mat);
+  // Escala en metros: ~5 m de alto, proporcion W/H.
+  const alto = 5;
+  sprite.scale.set(alto * (W / H), alto, 1);
+  return sprite;
+}
+
 function construirArbolesRespaldo(posiciones, grupo) {
   const n = posiciones.length;
   const troncoMat = new THREE.MeshStandardMaterial({ color: 0x5b4733, roughness: 1 });
@@ -1148,14 +1298,25 @@ function construirAire() {
 }
 
 // Muestra el aire solo cuando tiene sentido: estado 'hoy' y modo realista.
-// Tambien controla el humo de exhostos (solo 'hoy' realista) y la visibilidad
-// de los vehiculos (ocultos en modo termico, no tienen temperatura).
+// Tambien controla el humo de exhostos (solo 'hoy' realista). Los vehiculos
+// AHORA se tiñen en termico (no se ocultan).
 function actualizarAire() {
   if (refs.aire) refs.aire.visible = (estadoActual === 'hoy' && !modoTermico);
   // Humo: solo en 'hoy' y modo realista (en solucion la vegetacion "lo limpia").
   if (refs.humo) refs.humo.visible = (estadoActual === 'hoy' && !modoTermico);
-  // Vehiculos: visibles en ambos estados, pero ocultos en modo termico.
-  if (refs.vehiculos) refs.vehiculos.visible = !modoTermico;
+  // Vehiculos: siempre visibles (en termico salen teñidos con su temperatura).
+  if (refs.vehiculos) refs.vehiculos.visible = true;
+  // Puntos de interes (carteles): ver actualizarPines (solo solucion + vista aerea).
+  actualizarPines();
+}
+
+// Los pines solo se ven en estado 'solucion' Y en vista aerea (en suelo no se
+// ven bien y el de cubiertas frias queda oculto). Se llama al cambiar estado
+// o vista.
+function actualizarPines() {
+  if (refs.puntosInteres) {
+    refs.puntosInteres.visible = (estadoActual === 'solucion' && vistaActual === 'aerea');
+  }
 }
 
 // =============================================================
@@ -1290,18 +1451,205 @@ function colorInferno(temp) {
   return new THREE.Color(INFERNO[INFERNO.length - 1][1]);
 }
 
-// Pinta todas las superficies termicas con su color de temperatura.
+// -------------------------------------------------------------
+//  MODO TERMICO (shader): color por temperatura con variacion de ruido,
+//  gradiente continuo tipo termografia. Reemplaza el teñido plano anterior.
+// -------------------------------------------------------------
+
+// Paleta inferno como funcion GLSL (misma que INFERNO en JS, interpolada).
+const INFERNO_GLSL = `
+vec3 inferno(float t) {
+  t = clamp(t, 0.0, 1.0);
+  const vec3 c0 = vec3(0.0,    0.0,    0.016);
+  const vec3 c1 = vec3(0.258,  0.039,  0.408);
+  const vec3 c2 = vec3(0.576,  0.149,  0.404);
+  const vec3 c3 = vec3(0.867,  0.318,  0.227);
+  const vec3 c4 = vec3(0.988,  0.647,  0.039);
+  const vec3 c5 = vec3(0.988,  1.0,    0.643);
+  if (t < 0.2) return mix(c0, c1, t / 0.2);
+  if (t < 0.4) return mix(c1, c2, (t - 0.2) / 0.2);
+  if (t < 0.6) return mix(c2, c3, (t - 0.4) / 0.2);
+  if (t < 0.8) return mix(c3, c4, (t - 0.6) / 0.2);
+  return mix(c4, c5, (t - 0.8) / 0.2);
+}
+`;
+
+// Ruido procedural simple (value noise) para dar variacion a la temperatura.
+const RUIDO_GLSL = `
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float ruido(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0));
+  float c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+`;
+
+// Crea un ShaderMaterial termico. Opciones:
+//   tempBase: temperatura (°C) de la superficie.
+//   gradiente: si >0, aplica un gradiente vertical (mas caliente abajo, mas
+//     fresco arriba); el valor es cuantos °C baja del pie a la cima.
+//   alturaMin/alturaMax: rango de altura (y mundial) para el gradiente.
+//   enfriaArboles: si true, el suelo cercano a un arbol de la solucion sale
+//     mas frio (sombra fresca). Solo tiene sentido en superficies horizontales.
+// El color se calcula por pixel: temp base + gradiente + ruido - frescor arbol.
+const MAX_ARBOLES_TERMICO = 40;   // tope de arboles pasados al shader
+function materialTermico(tempBase, opts = {}) {
+  const t = CONFIG.temperaturas;
+  const grad = opts.gradiente || 0;
+
+  // Preparar el array de posiciones de arboles (vec2 x,z) para el uniform.
+  const arbolesXZ = [];
+  let nArboles = 0;
+  if (opts.enfriaArboles) {
+    const lista = posArbolesTermico.slice(0, MAX_ARBOLES_TERMICO);
+    nArboles = lista.length;
+    for (let k = 0; k < MAX_ARBOLES_TERMICO; k++) {
+      const p = lista[k];
+      arbolesXZ.push(new THREE.Vector2(p ? p.x : 0, p ? p.z : 0));
+    }
+  } else {
+    for (let k = 0; k < MAX_ARBOLES_TERMICO; k++) arbolesXZ.push(new THREE.Vector2(0, 0));
+  }
+
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTempBase:   { value: tempBase },
+      uEscalaMin:  { value: t.escalaMin },
+      uEscalaMax:  { value: t.escalaMax },
+      uRuidoAmp:   { value: t.ruidoAmplitud },
+      uRuidoEsc:   { value: t.ruidoEscala },
+      uGrad:       { value: grad },
+      uAltMin:     { value: opts.alturaMin ?? 0 },
+      uAltMax:     { value: opts.alturaMax ?? 1 },
+      uNArboles:   { value: nArboles },
+      uArboles:    { value: arbolesXZ },
+      uEnfriaMax:  { value: t.enfriamientoArbol },
+      uEnfriaRadio:{ value: t.radioEnfriamiento }
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        // Posicion local, aplicando la matriz de instancia si es InstancedMesh
+        // (si no se aplica, todas las instancias caen en el origen -> arbol en
+        //  mitad de la calle). three.js define 'instanceMatrix' con USE_INSTANCING.
+        vec4 posLocal = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          posLocal = instanceMatrix * posLocal;
+        #endif
+        vWorldPos = (modelMatrix * posLocal).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * posLocal;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTempBase, uEscalaMin, uEscalaMax, uRuidoAmp, uRuidoEsc;
+      uniform float uGrad, uAltMin, uAltMax;
+      uniform int uNArboles;
+      uniform vec2 uArboles[${MAX_ARBOLES_TERMICO}];
+      uniform float uEnfriaMax, uEnfriaRadio;
+      varying vec3 vWorldPos;
+      ${INFERNO_GLSL}
+      ${RUIDO_GLSL}
+      void main() {
+        // Ruido multi-octava sobre XZ (manchas de calor).
+        float n = ruido(vWorldPos.xz * uRuidoEsc)
+                + 0.5 * ruido(vWorldPos.xz * uRuidoEsc * 2.3);
+        n = (n / 1.5) - 0.5;                 // centrar en 0 (-0.5..0.5)
+        float temp = uTempBase + n * 2.0 * uRuidoAmp;
+
+        // Gradiente vertical opcional (mas caliente abajo).
+        if (uGrad > 0.0) {
+          float h = clamp((vWorldPos.y - uAltMin) / max(uAltMax - uAltMin, 0.001), 0.0, 1.0);
+          temp -= h * uGrad;
+        }
+
+        // Enfriamiento por cercania a un arbol (sombra fresca). Buscamos la
+        // distancia al arbol mas cercano y restamos temperatura con caida suave.
+        if (uNArboles > 0) {
+          float distMin = 1e9;
+          for (int i = 0; i < ${MAX_ARBOLES_TERMICO}; i++) {
+            if (i >= uNArboles) break;
+            distMin = min(distMin, distance(vWorldPos.xz, uArboles[i]));
+          }
+          float f = 1.0 - clamp(distMin / uEnfriaRadio, 0.0, 1.0);  // 1 bajo el arbol, 0 lejos
+          f = f * f;                                                // caida mas marcada
+          temp -= f * uEnfriaMax;
+        }
+
+        float tt = (temp - uEscalaMin) / (uEscalaMax - uEscalaMin);
+        gl_FragColor = vec4(inferno(tt), 1.0);
+      }
+    `
+  });
+}
+
+// Pone en modo termico: cada superficie termica cambia su material por un
+// ShaderMaterial termico (guardando el material realista para restaurarlo).
 function pintarTermico() {
+  // El enfriamiento bajo arboles solo tiene sentido en 'solucion' (ahi existen
+  // los arboles nuevos). En 'hoy' no se enfria (nArboles = 0).
+  const nArb = (estadoActual === 'solucion')
+    ? Math.min(posArbolesTermico.length, MAX_ARBOLES_TERMICO) : 0;
+
   refs.termicas.forEach(mesh => {
     const tipo = mesh.userData.tipoTermico;
     const temp = tempDeSuperficie(tipo, estadoActual);
     if (temp == null) return;
-    // Guardar el color original la primera vez, para poder restaurarlo.
-    if (mesh.userData.colorReal === undefined) {
-      mesh.userData.colorReal = mesh.material.color.getHex();
+    // Asfalto y andenes son horizontales: reciben el frescor de los arboles.
+    const enfria = (tipo === 'asfalto' || tipo === 'anden');
+    // Guardar el material realista la primera vez (para poder volver a el).
+    if (!mesh.userData.matRealista) {
+      mesh.userData.matRealista = mesh.material;
     }
-    mesh.material.color.copy(colorInferno(temp));
-    mesh.material.metalness = 0.0; // sin brillos que confundan el color
+    // Crear/actualizar el material termico con la temperatura base actual.
+    if (!mesh.userData.matTermico) {
+      mesh.userData.matTermico = materialTermico(temp, { enfriaArboles: enfria });
+    } else {
+      mesh.userData.matTermico.uniforms.uTempBase.value = temp;
+    }
+    // Activar/desactivar el enfriamiento segun el estado (solo si esta malla lo usa).
+    if (enfria && mesh.userData.matTermico.uniforms.uNArboles) {
+      mesh.userData.matTermico.uniforms.uNArboles.value = nArb;
+    }
+    mesh.material = mesh.userData.matTermico;
+  });
+  // Teñir tambien el resto de superficies (paredes, arboles, vegetacion,
+  // vehiculos) marcadas con userData.termico (en el objeto o en su grupo).
+  aplicarTermicoEscena(true);
+}
+
+// Busca la config termica de una malla: en su propio userData o en un ancestro.
+function configTermica(obj) {
+  let o = obj;
+  while (o) {
+    if (o.userData && o.userData.termico) return o.userData.termico;
+    o = o.parent;
+  }
+  return null;
+}
+
+// Aplica (activar=true) o restaura (false) el material termico en todas las
+// mallas de la escena que tengan config termica. Guarda el material realista.
+function aplicarTermicoEscena(activar) {
+  scene.traverse(o => {
+    if (!o.isMesh && !o.isInstancedMesh) return;
+    // No re-procesar las superficies de refs.termicas (ya las maneja pintarTermico).
+    if (o.userData.tipoTermico) return;
+    const cfg = configTermica(o);
+    if (!cfg) return;
+    if (activar) {
+      if (!o.userData.matRealista) o.userData.matRealista = o.material;
+      if (!o.userData.matTermico) {
+        o.userData.matTermico = materialTermico(cfg.temp, {
+          gradiente: cfg.gradiente || 0,
+          alturaMin: cfg.alturaMin, alturaMax: cfg.alturaMax
+        });
+      }
+      o.material = o.userData.matTermico;
+    } else {
+      if (o.userData.matRealista) o.material = o.userData.matRealista;
+    }
   });
 }
 
@@ -1309,6 +1657,13 @@ function pintarTermico() {
 function pintarRealista() {
   const c = CONFIG.colores;
   const esSolucion = (estadoActual === 'solucion');
+
+  // Restaurar el material realista en las superficies que esten en termico.
+  refs.termicas.forEach(mesh => {
+    if (mesh.userData.matRealista) mesh.material = mesh.userData.matRealista;
+  });
+  // Restaurar tambien paredes, arboles, vegetacion y vehiculos.
+  aplicarTermicoEscena(false);
 
   refs.cubiertas.forEach(({ mesh, esOscura }) => {
     if (esSolucion) {
@@ -1350,10 +1705,10 @@ function alternarTermico() {
     refs.arbolesSolucion.visible = enSolucion;
     escalarArboles(refs.arbolesSolucion, enSolucion ? 1 : 0);
   }
-  // Vegetacion extra: en modo termico se oculta (no tiene temperatura y
-  // ensuciaria el mapa de calor); en realista aparece si estamos en solucion.
+  // Vegetacion extra: visible si estamos en solucion (en termico sale teñida
+  // en frio, reforzando "lo verde esta fresco").
   if (refs.vegetacionSolucion) {
-    refs.vegetacionSolucion.visible = enSolucion && !modoTermico;
+    refs.vegetacionSolucion.visible = enSolucion;
     escalarArboles(refs.vegetacionSolucion, enSolucion ? 1 : 0);
   }
   refrescarVisual();
@@ -1388,6 +1743,7 @@ function alternarVista() {
 // cabeza, pero partiendo del punto elevado e inclinado.
 function aplicarVista(vista) {
   vistaActual = vista;
+  actualizarPines();   // los pines solo se ven en vista aerea
   const esAerea = (vista === 'aerea');
 
   const btn = document.getElementById('btn-vista');
@@ -1698,6 +2054,47 @@ function leerSuperficieMirada() {
   }
 }
 
+// Detecta si la mirada (centro de camara) apunta a un pin de interes; si es
+// asi, muestra el panel de detalle junto a ese pin. Solo activo cuando los
+// pines son visibles (solucion + vista aerea).
+function actualizarPinMirado() {
+  if (!panelDet.malla || !refs.puntosInteres) return;
+  if (!refs.puntosInteres.visible) {        // pines ocultos -> panel oculto
+    panelDet.malla.visible = false;
+    panelDet.idActual = null;
+    return;
+  }
+  raycaster.setFromCamera(centroPantalla, camera);
+  const hits = raycaster.intersectObjects(refs.puntosInteres.children, false);
+  if (hits.length > 0) {
+    const pi = hits[0].object.userData.pi;
+    if (pi) {
+      // Redibujar solo si cambio el pin mirado.
+      if (panelDet.idActual !== pi.id) {
+        dibujarPanelDetalle(pi);
+        panelDet.idActual = pi.id;
+      }
+      // Colocar el panel FRENTE a la camara (a distancia fija), un poco por
+      // DEBAJO del centro para no tapar el pin que se esta mirando. Mira a camara.
+      const dist = 20;   // metros delante de la camara
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const camPos = new THREE.Vector3();
+      camera.getWorldPosition(camPos);
+      // Vector "abajo" relativo a la camara, para bajar un poco el panel.
+      const abajo = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.quaternion);
+      panelDet.malla.position.copy(camPos)
+        .addScaledVector(dir, dist)
+        .addScaledVector(abajo, 2.5);
+      panelDet.malla.quaternion.copy(camera.quaternion);
+      panelDet.malla.visible = true;
+      return;
+    }
+  }
+  panelDet.malla.visible = false;
+  panelDet.idActual = null;
+}
+
 function loop() {
   const dt = Math.min(clock.getDelta(), 0.05);
   actualizarAnimaciones(dt);   // avanza transiciones Hoy<->Solucion
@@ -1711,6 +2108,7 @@ function loop() {
     refs.aire.material.uniforms.uTime.value = clock.elapsedTime;
   }
   actualizarHumo(dt);      // humo de exhostos (solo visible en Hoy)
+  actualizarPinMirado();   // panel de detalle al mirar un pin (solo vista aerea)
   renderer.render(scene, camera);
 }
 

@@ -41,9 +41,25 @@ export const CONFIG = {
     andenClaro:     39.5,   // adoquin gris claro mate, alto albedo
     sueloArbolNuevo: 36.5,  // suelo sombreado por arbol nuevo
 
+    // Temperaturas ILUSTRATIVAS de otras superficies para el modo termico
+    // "todo teñido" (paredes, vegetacion, vehiculos). En °C.
+    paredEdificio:  42.0,   // fachadas tibias (gradiente: mas calientes abajo)
+    vegetacion:     33.0,   // arboles/plantas FRIAS (transpiran) -> salen moradas
+    vehiculo:       44.0,   // carroceria tibia al sol
+
     // Rango para la paleta de color termico (min = azul/oscuro, max = amarillo)
-    escalaMin: 35.0,
-    escalaMax: 48.0
+    escalaMin: 32.0,
+    escalaMax: 48.0,
+
+    // Modo termico "realista" (shader): variacion por ruido para que no se vea
+    // plano, como una termografia real. En grados C de amplitud.
+    ruidoAmplitud: 1.6,     // °C  cuanto varia la temperatura por las manchas
+    ruidoEscala: 0.25,      // frecuencia del ruido (mayor = manchas mas pequenas)
+
+    // Enfriamiento del suelo bajo/cerca de los arboles de la solucion (la
+    // "sombra fresca"). Solo afecta a superficies horizontales (asfalto, andenes).
+    enfriamientoArbol: 7.0, // °C  cuanto baja la temperatura justo bajo un arbol
+    radioEnfriamiento: 5.0  // m  hasta que distancia del tronco llega el frescor
   },
 
   // -----------------------------------------------------------
@@ -189,5 +205,53 @@ export const CONFIG = {
       altura: 2.2,        // m  cuanto sube el humo antes de desvanecerse
       velocidad: 0.5      // m/s  velocidad de ascenso
     }
-  }
+  },
+
+  // -----------------------------------------------------------
+  // Puntos de interes (carteles informativos de la solucion). Solo visibles en
+  // estado 'solucion', en ambas vistas (suelo y aerea). Cada punto es un pin
+  // flotante con TITULO siempre visible; al MIRARLO se despliega un panel con
+  // los DETALLES. Datos ILUSTRATIVOS (se afinan en la fase de datos reales).
+  //   pos: [x, y, z] donde flota el pin (y = altura sobre el suelo).
+  //   color: color del pin/acento del panel.
+  //   detalle: lineas que se muestran al mirar el pin.
+  // -----------------------------------------------------------
+  puntosInteres: [
+    {
+      id: 'cubiertas',
+      titulo: 'Cubiertas frias',
+      pos: [-23, 27, -11],      // sobre el tejado del edificio mas alto (oeste)
+      color: 0x7fc8e8,
+      detalle: [
+        'Pintura / membrana reflectante (reflectancia >= 0.75)',
+        'Area intervenida: 10.000 m2',
+        'Superficie: de 47 C (oscura) a 37 C',
+        'Menos calor acumulado y reirradiado a la calle'
+      ]
+    },
+    {
+      id: 'andenes',
+      titulo: 'Andenes de alto albedo',
+      pos: [10, 8, 6],          // sobre el anden este, por encima de las copas
+      color: 0xcfcabf,
+      detalle: [
+        'Adoquin claro mate (reflectancia >= 0.35)',
+        'Area intervenida: 6.000 m2',
+        'Superficie: de 43 C (oscuro) a 39.5 C',
+        'Menos calor al peaton a nivel de calle'
+      ]
+    },
+    {
+      id: 'arboles',
+      titulo: 'Arborizacion',
+      pos: [-10, 7, 18],        // sobre la hilera de arboles oeste
+      color: 0x4e7a3a,
+      detalle: [
+        '120 arboles de sombra en el corredor',
+        'Sombra: suelo bajo copa ~36.5 C (vs 46 C al sol)',
+        'Evapotranspiracion: refresca el aire cercano',
+        'Mejora el confort termico del anden'
+      ]
+    }
+  ]
 };
