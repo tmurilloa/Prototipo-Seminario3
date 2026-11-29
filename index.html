@@ -2,6 +2,24 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <!-- Content-Security-Policy (hardening). Sitio 100% estatico y local:
+       solo se permiten recursos propios ('self'). El hash autoriza SOLO el
+       bloque <script type="importmap"> inline (nada mas de inline). 'blob:' en
+       img/worker es necesario para las texturas embebidas de los .glb
+       (GLTFLoader las carga como Blob). Los estilos inline del HTML requieren
+       'unsafe-inline' en style-src. Nada de dominios externos.
+       Nota: 'frame-ancestors' solo funciona por cabecera HTTP, no por <meta>,
+       por eso no se incluye aqui. -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self' 'sha256-3x+bt07oKd0oDxG403gO0EFTOhkP8XGgdHxeLnX5Bxs=';
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' blob: data:;
+    connect-src 'self';
+    worker-src 'self' blob:;
+    object-src 'none';
+    base-uri 'self'
+  " />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Isla de calor urbana - Prototipo VR (UNAL Minas)</title>
   <style>

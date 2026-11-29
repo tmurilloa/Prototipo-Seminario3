@@ -1,10 +1,14 @@
 # Prototipo VR — Isla de calor urbana
 
-Prototipo 3D/WebXR que muestra, sobre una manzana ilustrativa, cómo una
-intervención contra la isla de calor urbana cambia un tramo de ciudad.
+Prototipo 3D / realidad virtual que muestra, sobre una manzana ilustrativa, cómo una
+intervención contra la **isla de calor urbana** cambiaría un tramo de ciudad.
 
-Proyecto Integrado de Ingeniería · Universidad Nacional de Colombia, Facultad de Minas.
+Materia **Seminario 3** · Universidad Nacional de Colombia, Facultad de Minas · **Grupo 7**.
 Zona de referencia: corredor del río Aburrá, sector estación Industriales (Medellín).
+
+**▶ Pruébalo aquí:** <https://tmurilloa.github.io/Prototipo-Seminario3/>
+(Mejor en Chrome o Edge. Con gafas VR, abre ese enlace en el navegador de las gafas y
+pulsa "ENTER VR".)
 
 > **Importante:** la manzana, las temperaturas y las cifras son **ilustrativas /
 > estimadas**. No son datos ni mediciones reales de la zona. Están pensadas para
@@ -12,149 +16,75 @@ Zona de referencia: corredor del río Aburrá, sector estación Industriales (Me
 
 ---
 
-## Qué hace
+## Qué muestra
 
-- Escena 3D de una manzana (avenida, andenes, edificios de 2 a 8 pisos, árboles).
-- Botón para alternar **"Hoy"** y **"Con la solución"** (cubiertas frías, andenes
-  claros de alto albedo y árboles nuevos).
-- **Modo térmico**: colorea cada superficie según su temperatura (paleta tipo inferno).
-- **Panel de datos** flotante (visible en VR) y en pantalla, con la temperatura de la
-  superficie que miras, las cifras del proyecto y la reducción esperada.
-- **Aire ondulante** (calima) sobre el asfalto caliente, solo en "Hoy".
-- **Control de hora del día** que mueve el sol, las sombras y el color del cielo.
-- Funciona en **navegador de escritorio** (teclado + ratón) y en **gafas VR** (WebXR).
+Un tramo de avenida estilo Medellín (edificios de ladrillo, andenes, árboles, tráfico,
+rodeado por las montañas del valle) con un interruptor entre dos escenarios:
 
----
+- **"Hoy"**: cubiertas oscuras, andenes de concreto, pocos árboles, aire caliente sobre
+  el asfalto y humo del tráfico.
+- **"Con la solución"**: cubiertas frías reflectantes, andenes de alto albedo, un
+  corredor verde con muchos árboles y vegetación, y el aire más limpio.
 
-## Cómo correrlo en el computador
+Además incluye:
 
-WebXR y los módulos de JavaScript **no funcionan abriendo el archivo con doble clic**
-(esquema `file://`). Hay que servir la carpeta por HTTP. Es un solo comando.
-
-### Opción A — con Python (ya viene en Linux y Mac)
-
-1. Abre una terminal **dentro de esta carpeta** (la que contiene `index.html`).
-2. Ejecuta:
-   ```bash
-   python3 -m http.server 8099
-   ```
-3. Abre en el navegador (Chrome o Edge recomendados):
-   ```
-   http://localhost:8099/index.html
-   ```
-4. Para detener el servidor: `Ctrl + C` en la terminal.
-
-### Opción B — con Node (si no tienes Python)
-
-```bash
-npx serve -l 8099
-```
-Y abre `http://localhost:8099/index.html`.
-
-> En `http://localhost` el navegador permite todo sin HTTPS. El HTTPS solo hace
-> falta para abrirlo **desde las gafas** (ver más abajo).
+- **Modo térmico**: tiñe toda la escena como una cámara termográfica (morado = frío,
+  amarillo = caliente). Se ve cómo la solución enfría las superficies y cómo la sombra
+  de los árboles refresca el suelo.
+- **Dos vistas**: una **aérea** (para ver toda la manzana y las cubiertas desde arriba)
+  y una **a nivel de calle** (para recorrer el corredor). La simulación arranca en la
+  vista aérea.
+- **Carteles informativos** sobre cada parte de la solución (cubiertas frías, andenes de
+  alto albedo, arborización), con sus datos.
+- **Control de la hora del día** que mueve el sol, las sombras y el color del cielo.
+- **Panel de datos** siempre visible con las cifras del proyecto.
 
 ---
 
-## Controles
+## Cómo se usa
 
-### Escritorio (navegador)
-- **Clic** en la pantalla: captura el ratón para mirar alrededor.
-- **W A S D**: caminar. **Esc**: soltar el ratón.
-- Botón **"Ver: Hoy / Con la solución"** o tecla **E**: alternar escenario.
-- Botón **"Modo: Realista / Térmico"** o tecla **T**: alternar vista térmica.
-- Deslizador **"Hora del día"**: mover el sol y las sombras.
-- La **mirilla** central indica a qué superficie se le muestra la temperatura.
+### En el computador (ratón y teclado)
+- **Clic** en la pantalla para mirar alrededor con el ratón.
+- **V** — cambiar entre vista **aérea** y vista a **nivel de calle**.
+- **W A S D** — caminar (solo a nivel de calle).
+- **E** — alternar **"Hoy"** / **"Con la solución"**.
+- **T** — activar / desactivar el **modo térmico**.
+- **Esc** — soltar el ratón.
+- Deslizador **"Hora del día"** — mover el sol y las sombras.
+- En la vista aérea, apunta con la mira central a un **cartel** para ver su información.
 
-### Gafas VR
-- Botón **"ENTER VR"** (abajo) para entrar. La cámara queda fija en el centro
-  (sin desplazamiento, para evitar mareo); giras la cabeza para mirar.
-- **Gatillo** del mando: alternar "Hoy" / "Con la solución".
-- **Botón lateral** (squeeze) del mando: alternar modo térmico.
-
----
-
-## Cómo publicarlo en un enlace HTTPS (para abrirlo desde las gafas)
-
-Las gafas VR **exigen HTTPS** para activar WebXR (`http://localhost` solo sirve en el
-mismo computador). Para probar en gafas hay que subir la carpeta a un hosting con HTTPS.
-Dos caminos gratuitos:
-
-### Opción 1 — Netlify Drop (lo más rápido, sin cuenta técnica)
-
-1. Entra a <https://app.netlify.com/drop>.
-2. Arrastra **la carpeta del proyecto** (la que contiene `index.html`) a la página.
-   - **No subas `node_modules`** (son 48 MB que no hacen falta). Si está, bórrala antes
-     o deja que el `.gitignore` la excluya si publicas por Git.
-3. Netlify te da un enlace `https://...netlify.app`.
-4. Abre ese enlace **en el navegador de las gafas** y pulsa "ENTER VR".
-
-### Opción 2 — GitHub Pages (si ya usan Git)
-
-1. Sube el proyecto a un repositorio de GitHub (el `.gitignore` ya excluye `node_modules`).
-2. En el repo: **Settings → Pages → Build and deployment → Deploy from a branch**,
-   rama `main`, carpeta `/ (root)`.
-3. GitHub publica en `https://<usuario>.github.io/<repo>/`.
-4. Abre ese enlace en las gafas.
-
-> Cualquier hosting estático con HTTPS sirve (Vercel, Cloudflare Pages, etc.).
-> No hay backend: son solo archivos estáticos.
+### En gafas VR
+- Pulsa **"ENTER VR"**. La cámara queda fija (sin desplazarse, para evitar mareo);
+  giras la cabeza para mirar.
+- **Gatillo** del mando — alternar "Hoy" / "Con la solución".
+- **Botón lateral** (squeeze) — alternar el modo térmico.
+- **Botón A/X** — cambiar entre vista aérea y a nivel de calle.
 
 ---
 
-## Estructura del proyecto
+## Tecnologías
 
-```
-.
-├── index.html              Punto de entrada. Interfaz y carga de three.js (local).
-├── src/
-│   └── main.js             Todo el código de la escena 3D (comentado).
-├── data/
-│   ├── manzana.json        Geometría ILUSTRATIVA de la manzana. Editable / reemplazable.
-│   └── config.js           Cifras del proyecto y temperaturas por superficie. Editable.
-├── libs/
-│   └── three/              Copia LOCAL de three.js (no requiere internet).
-├── tools/
-│   └── captura.mjs         Herramienta interna de revisión (capturas headless). No se publica.
-├── README.md
-└── .gitignore
-```
+- **[three.js](https://threejs.org)** (WebGL) para el 3D, incluido localmente.
+- **WebXR** para la realidad virtual en el navegador.
+- HTML + JavaScript (módulos ES). **Sin frameworks ni servidores**: son archivos
+  estáticos que corren en cualquier navegador moderno.
+- Gráficos en estilo **maqueta low-poly**. Las texturas (ladrillo, adoquín, suelo) y los
+  efectos (cielo, calor, humo, termografía) se generan por código, sin imágenes pesadas,
+  para que funcione fluido incluso en gafas autónomas.
 
 ---
 
-## Qué se puede editar sin tocar código
+## Créditos
 
-Estos dos archivos están pensados para cambiarse a mano:
-
-### `data/config.js` — cifras y temperaturas
-- **Cifras del proyecto**: línea base (44,0 °C), m² de cubiertas, m² de andenes,
-  número de árboles, reducción esperada. Aparecen en el panel.
-- **Temperaturas por superficie** (°C): asfalto, cubierta oscura/fría, andén oscuro/claro.
-  Alimentan el modo térmico y la temperatura que se muestra.
-- **Escena**: hora inicial, altura de los ojos, y si el movimiento con WASD está activo.
-- **Colores** de cada superficie en modo realista.
-
-### `data/manzana.json` — geometría de la manzana
-- Posición y tamaño de la avenida, los andenes, cada edificio (ancho, fondo, pisos) y
-  cada árbol. Unidades en metros, origen (0,0) en el centro.
-- Para usar una manzana **real** más adelante: reemplaza este archivo manteniendo la
-  misma estructura de campos.
+- Desarrollado por el **Grupo 7** de la materia **Seminario 3**, Universidad Nacional de
+  Colombia — Facultad de Minas.
+- Modelos 3D (árboles, plantas, vehículos) de **[Kenney](https://kenney.nl)**, bajo
+  licencia **CC0** (dominio público).
+- Motor gráfico **three.js**, bajo licencia **MIT**.
 
 ---
 
-## Requisitos y notas técnicas
+## Licencia
 
-- No necesita instalar nada para **correrlo** (three.js va incluido en `libs/`).
-- `node_modules/` solo existe si usaste la herramienta de capturas; **no** hace falta
-  para la demo y **no** debe subirse al hosting.
-- Pensado para ser liviano (objetivo 72 fps en gafas autónomas): pocos objetos,
-  geometría simple, árboles con *instancing*, sombras de bajo coste, sin texturas grandes.
-- Navegadores recomendados: Chrome o Edge (mejor soporte de WebXR).
-
----
-
-## Mensaje de "WebXR NOT AVAILABLE"
-
-Es normal en un computador sin gafas: significa que WebXR funciona pero no hay ningún
-dispositivo VR conectado. El modo escritorio funciona igual. El botón cambiará a
-"ENTER VR" al abrir el enlace HTTPS desde las gafas.
+El código de este prototipo se publica bajo licencia **MIT** (ver archivo `LICENSE`).
+Los assets de terceros conservan sus propias licencias (Kenney: CC0; three.js: MIT).

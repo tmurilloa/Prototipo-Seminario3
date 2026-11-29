@@ -193,6 +193,16 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
   el render estéreo de WebXR (imagen partida en gafas) y cuesta fps. En su lugar: tono
   cálido con `ACESFilmicToneMapping` + exposición, y "glow" del sol con un sprite. Todo
   funciona igual en escritorio y en VR, y respeta "todo local" y los 72 fps.
+- **Seguridad / CSP:** hay una Content-Security-Policy estricta por `<meta>` en
+  `index.html` (hardening de un sitio estatico). Solo permite recursos propios
+  ('self'), `blob:` en img/worker (texturas embebidas de los .glb), estilos inline, y
+  nada de dominios externos. **CUIDADO:** `script-src` autoriza el bloque
+  `<script type="importmap">` por un **hash SHA-256**. Si editas ESE bloque (rutas del
+  import map), el hash deja de coincidir y el navegador BLOQUEA el importmap → el
+  prototipo no carga ("Failed to resolve module specifier 'three'"). Al cambiarlo, hay
+  que **recalcular el hash** (el navegador lo imprime en el error de consola) y pegarlo
+  en la CSP. No se hizo mas hardening (p.ej. sacar tools/ del deploy) por ser un sitio
+  estatico sin backend, sin secretos ni datos: el riesgo residual es nulo.
 
 ---
 
