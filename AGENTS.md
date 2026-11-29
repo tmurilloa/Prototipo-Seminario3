@@ -298,18 +298,34 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
   VR cambiar la hora es incomodo, no valia la pena). Opcional futuro: comparación
   antes/después más explícita.
 
-- **Fase 11 — VR pulido:** recorrido guiado corto por teletransporte entre 2-3 puntos;
-  ajuste de legibilidad del panel y escala en gafas. *(Necesita: modelo de gafas.)*
+- **Fase 11 — Pulido de ambiente (REORGANIZADA, en curso).** Opcionales que mejoran
+  realismo/ambiente. Orden por impacto:
+  - **11a — Montañas** del valle de Aburrá (laderas este/oeste, degradado de verdes
+    por distancia; mas pequenas hacia norte/sur). Cierra el "cuadrado flotante" que se
+    veia desde la vista aerea. [EN CURSO]
+  - **11b — Texturas procedurales** (dibujadas por codigo, ligeras, estilo maqueta):
+    ladrillo en edificios, ventanas/balcones, suelo, adoquin en andenes.
+  - **11c — Mobiliario urbano** (postes de luz, bancas, semaforos) por codigo + instancing.
+  - **11d — Transicion animada al entrar/salir del modo termico** (ahora es seco).
+  - DESCARTADO: comparacion antes/despues (ya es muy explicita con el toggle+termico+pines);
+    edificios .glb (los de codigo + futuras texturas bastan).
+
+- **Verificacion VR (antigua Fase 11, pendiente de la sesion del usuario con la Quest 3).**
+  No es implementacion: con las dos camaras (suelo + aerea) el recorrido ya tiene sentido,
+  no hace falta recorrido guiado. Checklist a confirmar en gafas:
+  - ¿Marea la vista aerea inclinada 60°? (si marea, dejar el dolly solo elevado).
+  - ¿Funciona el boton A/X del mando para la vista?
+  - ¿Rinde bien el humo de los exhostos?
+  - ¿Tamano/distancia correctos del panel de detalle de los pines (20 m) y del panel
+    de datos general?
 
 - **Fase 12 — Pasar de genérico a su proyecto:** manzana real (reemplaza manzana.json);
-  fotos del sector para colores/árboles/andén; cifras y temperaturas afinadas en config.js.
-  *(Necesita: datos reales del usuario. Es el mayor salto de credibilidad ante un jurado.)*
+  fotos del sector para colores/árboles/andén; cifras y temperaturas afinadas en config.js
+  (el usuario pasara todos los datos reales aqui). *(Es el mayor salto de credibilidad
+  ante un jurado.)*
 
 MVP sugerido para la muestra: Fases 7 y 8 dan "se ve bien y es viable"; 9, 10 y 11 lo
 dejan sólido; 12 cuando el equipo decida la manzana real.
-
-Mejoras sueltas ya anotadas: intensificar el contraste Hoy→Solución (más árboles, cubiertas
-más brillantes, césped), y acoplar temperatura de superficie a la hora del día.
 
 ---
 

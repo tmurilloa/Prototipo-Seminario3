@@ -85,6 +85,22 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
+  // Texturas PROCEDURALES (dibujadas por codigo en canvas, ligeras, estilo
+  // maqueta). No son imagenes externas (respeta "todo local" y 72 fps).
+  // -----------------------------------------------------------
+  texturas: {
+    ladrillo: {
+      // Colores base de ladrillo por edificio (se reparten). Tonos Medellin.
+      colores: [0x9c5a43, 0xb06a4e, 0x8a5038, 0xa36248, 0x7d4a37],
+      mortero: 0xd9cbb8,   // color de la junta (mortero claro)
+      filas: 16,           // filas de ladrillo por textura
+      columnas: 8          // ladrillos por fila
+    },
+    suelo:  { base: 0x9a9589, variacion: 0x8a8578 },  // suelo terroso con manchas
+    anden:  { base: 0x8c8880, junta: 0x6f6b64 }       // adoquin con juntas
+  },
+
+  // -----------------------------------------------------------
   // Colores de las superficies en cada estado (modo "realista",
   // no termico). Hex. Se pueden ajustar al gusto.
   // -----------------------------------------------------------
@@ -95,6 +111,24 @@ export const CONFIG = {
     cubiertaFria:   0xeef0f2,  // cubierta fria reflectante (SOLUCION), casi blanca
     andenOscuro:    0x8c8880,  // anden de concreto gris (HOY)
     andenClaro:     0xcfcabf   // adoquin gris claro mate, alto albedo (SOLUCION)
+  },
+
+  // -----------------------------------------------------------
+  // Montañas del valle de Aburra (ambiente Medellin). Laderas a este y oeste,
+  // mas bajas hacia norte/sur. Varias capas a distinta distancia con verdes
+  // progresivamente mas oscuros (las lejanas, mas oscuras). Geometria simple,
+  // sin texturas. Ajustable sin tocar codigo.
+  // -----------------------------------------------------------
+  montanas: {
+    // Cada capa: distancia (x) del centro, altura base, y color (verde).
+    // Las mas lejanas van mas oscuras y mas altas.
+    capas: [
+      { distancia: 102, altura: 40, color: 0x6f9b5a, cimas: 13 },  // cercana, verde claro
+      { distancia: 142, altura: 65, color: 0x4f7d49, cimas: 11 },  // media
+      { distancia: 187, altura: 90, color: 0x33573a, cimas: 9 }    // lejana, verde oscuro
+    ],
+    largoValle: 320,       // m  cuanto se extienden las cadenas en z (norte-sur)
+    caidaNorteSur: 0.55    // 0..1  cuanto bajan las montañas hacia los extremos z
   },
 
   // -----------------------------------------------------------
@@ -123,8 +157,8 @@ export const CONFIG = {
     separacionX:     3.2,    // m  distancia entre centros de ventana (horizontal)
     alturaPiso:      3.0,    // m  debe coincidir con PISO (una fila por piso)
     margenBorde:     1.6,    // m  margen libre en las esquinas de cada cara
-    colorVentana:    0x2b3440,  // vidrio apagado (de dia / sin sol directo)
-    colorVentanaSol: 0xffe6b0,  // reflejo calido del sol (al atardecer)
+    colorVentana:    0x9fc4e0,  // vidrio azul claro (reflejo del cielo de dia)
+    colorVentanaSol: 0xffd9a0,  // reflejo calido del cielo al atardecer
     colorMarco:      0x6b6358,  // marco/alfeizar
     colorPuerta:     0x3a342c    // puerta / vitrina a nivel de calle
   },
@@ -177,7 +211,7 @@ export const CONFIG = {
     // "corredor verde". Un plano verde a lo largo del anden (x = +-centroX).
     franja: {
       color: 0x4e7a3a,   // verde cesped
-      ancho: 3.2,        // m  ancho de la franja (a lo ancho del anden)
+      ancho: 4.2,        // m  ancho de la franja (anden mas ancho ahora)
       centroX: 10,       // m  posicion en x (coincide con la hilera de arboles)
       margenLargo: 6     // m  cuanto se acorta respecto al largo de la avenida
     }
@@ -208,7 +242,28 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
-  // Puntos de interes (carteles informativos de la solucion). Solo visibles en
+  // Mobiliario urbano (postes de luz, bancas, semaforos). Geometria simple por
+  // codigo, instanciada, en ambos estados. Se tiñe en modo termico. Repartido
+  // por el borde exterior de los andenes (x ~ +-bordeX) para no pisar arboles.
+  // -----------------------------------------------------------
+  mobiliario: {
+    bordeX: 13.5,        // m  posicion en x (borde del anden, lado edificios)
+    postes: {
+      cantidadPorLado: 5,   // postes de luz por acera
+      altura: 5.5,          // m
+      color: 0x3a3d42,      // gris oscuro metalico
+      colorLampara: 0xfff1c0 // tono calido de la luminaria
+    },
+    bancas: {
+      cantidadPorLado: 3,
+      color: 0x6b5438       // madera
+    },
+    semaforos: {
+      // Pocos, cerca de los extremos de la avenida (como en una interseccion).
+      altura: 5.0,
+      color: 0x2e3135
+    }
+  },
   // estado 'solucion', en ambas vistas (suelo y aerea). Cada punto es un pin
   // flotante con TITULO siempre visible; al MIRARLO se despliega un panel con
   // los DETALLES. Datos ILUSTRATIVOS (se afinan en la fase de datos reales).

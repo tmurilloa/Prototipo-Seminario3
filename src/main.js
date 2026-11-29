@@ -67,6 +67,7 @@ const refs = {
   vehiculos: null,      // grupo con los vehiculos quietos (ambos estados)
   humo: null,           // sistema de particulas de humo (solo 'hoy')
   puntosInteres: null,  // grupo con los pines informativos (solo 'solucion')
+  mobiliario: null,     // grupo con postes, bancas, semaforos (ambos estados)
   termicas: [],         // todas las mallas con temperatura (asfalto, andenes, cubiertas)
   aire: null           // plano con el efecto de aire ondulante sobre el asfalto
 };
@@ -102,6 +103,7 @@ async function init() {
   scene.fog = new THREE.Fog(0xcfe0ef, 90, 260);      // niebla suave a lo lejos
   // Domo de cielo con degradado + disco/halo del sol (se construye abajo).
   construirCielo();
+  construirMontanas();   // montañas del valle al este y oeste (ambiente Medellin)
 
   // ---- Camara -----------------------------------------------
   camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 500);
@@ -180,6 +182,9 @@ async function init() {
   // Puntos de interes (carteles de la solucion). Solo visibles en 'solucion'.
   construirPuntosInteres();
 
+  // Mobiliario urbano (postes, bancas, semaforos). En ambos estados.
+  construirMobiliario();
+
   // Aire ondulante (calima) sobre el asfalto, solo visible en 'hoy'.
   construirAire();
 
@@ -244,7 +249,45 @@ function texturaRadial(suavidad = 0.0) {
   return tex;
 }
 
-// Construye el cielo: un domo esferico (visto por dentro) con un degradado
+// Textura PROCEDURAL de ladrillo (aparejo con juntas desplazadas). 'colorBase'
+// es el tono del ladrillo; cada ladrillo varia un poco para dar vida. Devuelve
+// una CanvasTexture lista para repetir (wrap).
+function texturaLadrillo(colorBase) {
+  const cfg = CONFIG.texturas.ladrillo;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+
+  // Fondo = mortero (junta).
+  g.fillStyle = '#' + new THREE.Color(cfg.mortero).getHexString();
+  g.fillRect(0, 0, S, S);
+
+  const base = new THREE.Color(colorBase);
+  const filas = cfg.filas, cols = cfg.columnas;
+  const bh = S / filas;             // alto de ladrillo
+  const bw = S / cols;              // ancho de ladrillo
+  const junta = Math.max(1, bh * 0.12);
+
+  for (let f = 0; f < filas; f++) {
+    const offset = (f % 2) * (bw / 2);   // aparejo: filas alternas desplazadas
+    for (let col = -1; col < cols; col++) {
+      const x = col * bw + offset + junta / 2;
+      const y = f * bh + junta / 2;
+      // Variacion de tono por ladrillo.
+      const v = (Math.random() - 0.5) * 0.18;
+      const col2 = base.clone().offsetHSL(0, 0, v);
+      g.fillStyle = '#' + col2.getHexString();
+      g.fillRect(x, y, bw - junta, bh - junta);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 // vertical hecho por shader, mas el "astro" del sol (disco + halo) como sprites.
 // El color del degradado y la posicion del astro se actualizan con la hora
 // desde posicionarSolPorHora().
@@ -323,6 +366,50 @@ function construirCielo() {
   scene.add(cielo.grupoSol);
 }
 
+// Construye las montañas del valle de Aburra: cadenas a este y oeste, mas bajas
+// hacia los extremos norte/sur, en varias capas con verdes mas oscuros al fondo.
+// Picos como conos irregulares de pocos lados (baratos, se ven bien de lejos).
+function construirMontanas() {
+  const cfg = CONFIG.montanas;
+  const grupo = new THREE.Group();
+  grupo.name = 'montanas';
+
+  cfg.capas.forEach((capa, ci) => {
+    const mat = new THREE.MeshStandardMaterial({
+      color: capa.color, roughness: 1, flatShading: true
+    });
+    // Repartir las cimas a lo largo del valle (eje z), en ambos lados (x +-).
+    const n = capa.cimas;
+    const paso = cfg.largoValle / (n - 1);
+    const z0 = -cfg.largoValle / 2;
+
+    [-1, 1].forEach(lado => {              // -1 = oeste, +1 = este
+      for (let i = 0; i < n; i++) {
+        const z = z0 + i * paso + (Math.random() - 0.5) * paso * 0.4;
+        // La altura decae hacia los extremos norte/sur (forma de valle).
+        const t = i / (n - 1);             // 0..1 a lo largo del valle
+        const caida = 1 - cfg.caidaNorteSur * Math.pow(Math.abs(t - 0.5) * 2, 1.5);
+        const h = capa.altura * caida * (0.75 + Math.random() * 0.5);
+        if (h < 5) continue;
+        // Radio del pico proporcional a su altura (montañas anchas).
+        const radio = h * (0.7 + Math.random() * 0.4);
+        const geo = new THREE.ConeGeometry(radio, h, 5 + Math.floor(Math.random() * 3), 1);
+        const pico = new THREE.Mesh(geo, mat);
+        // Distancia lateral con algo de variacion para que no esten en linea recta.
+        const x = lado * (capa.distancia + (Math.random() - 0.5) * 30);
+        pico.position.set(x, h / 2 - 6, z);   // un poco hundido para unir bases
+        pico.rotation.y = Math.random() * Math.PI;
+        pico.castShadow = false;             // lejos, no hace falta (barato)
+        pico.receiveShadow = false;
+        grupo.add(pico);
+      }
+    });
+  });
+
+  scene.add(grupo);
+  return grupo;
+}
+
 function construirLuces() {
   // Luz ambiental (cielo/suelo) para que las caras a contraluz no queden
   // negras (p.ej. el follaje de los arboles al atardecer). Subida respecto al
@@ -395,10 +482,37 @@ function posicionarSolPorHora(sol, hora) {
   actualizarVentanas(calidez);
 }
 
+// Textura PROCEDURAL de manchas suaves: ruido de valor sobre un color base,
+// con variacion hacia 'colorVar'. Util para suelo, para que no se vea liso.
+function texturaManchas(colorBase, colorVar, celdas = 8) {
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const a = new THREE.Color(colorBase), b = new THREE.Color(colorVar);
+  const paso = S / celdas;
+  // Rejilla de celdas con color interpolado aleatorio + desenfoque por solape.
+  for (let y = 0; y < celdas; y++) {
+    for (let x = 0; x < celdas; x++) {
+      const t = Math.random();
+      const col = a.clone().lerp(b, t);
+      g.fillStyle = '#' + col.getHexString();
+      g.fillRect(x * paso - 1, y * paso - 1, paso + 2, paso + 2);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function construirSuelo() {
-  // Suelo base grande (tierra/relleno urbano) bajo todo.
+  // Suelo base grande (tierra/relleno urbano) bajo todo, con textura de manchas.
+  const ts = CONFIG.texturas.suelo;
+  const tex = texturaManchas(ts.base, ts.variacion, 10);
+  tex.repeat.set(12, 12);
   const geo = new THREE.PlaneGeometry(300, 300);
-  const mat = new THREE.MeshStandardMaterial({ color: 0x9a9589, roughness: 1 });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
   const piso = new THREE.Mesh(geo, mat);
   piso.rotation.x = -Math.PI / 2;
   piso.position.y = -0.02;
@@ -447,6 +561,36 @@ function sombraContacto(x, z, radioX, radioZ = radioX, altura = 0.03) {
   return s;
 }
 
+// Textura PROCEDURAL de adoquin: rejilla de piezas rectangulares con juntas.
+// Se deja en gris claro (casi blanco) y se tiñe con material.color segun estado.
+function texturaAdoquin() {
+  const cfg = CONFIG.texturas.anden;
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  // Fondo = junta.
+  g.fillStyle = '#' + new THREE.Color(cfg.junta).getHexString();
+  g.fillRect(0, 0, S, S);
+  const base = new THREE.Color(cfg.base);
+  const filas = 6, cols = 6;
+  const bh = S / filas, bw = S / cols, junta = 3;
+  for (let f = 0; f < filas; f++) {
+    const offset = (f % 2) * (bw / 2);   // aparejo desplazado
+    for (let col = -1; col < cols; col++) {
+      const x = col * bw + offset + junta / 2;
+      const y = f * bh + junta / 2;
+      const v = (Math.random() - 0.5) * 0.10;
+      g.fillStyle = '#' + base.clone().offsetHSL(0, 0, v).getHexString();
+      g.fillRect(x, y, bw - junta, bh - junta);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 function construirAvenidaYAndenes() {
   const av = manzana.avenida;
   const an = manzana.andenes;
@@ -473,13 +617,18 @@ function construirAvenidaYAndenes() {
     scene.add(linea);
   }
 
-  // Andenes (aceras) a cada lado, ligeramente elevados.
+  // Andenes (aceras) a cada lado, ligeramente elevados, con textura de adoquin.
   // Guardamos cada uno en refs.andenes para cambiar su color entre estados.
   const offsetX = av.ancho / 2 + an.ancho / 2;
+  const texAdoquin = texturaAdoquin();
   [-offsetX, offsetX].forEach(x => {
+    const tex = texAdoquin.clone();
+    tex.needsUpdate = true;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(Math.max(1, Math.round(an.ancho / 4)), Math.max(1, Math.round(an.largo / 4)));
     const anden = new THREE.Mesh(
       new THREE.BoxGeometry(an.ancho, 0.18, an.largo),
-      new THREE.MeshStandardMaterial({ color: CONFIG.colores.andenOscuro, roughness: 1 })
+      new THREE.MeshStandardMaterial({ map: tex, color: CONFIG.colores.andenOscuro, roughness: 1 })
     );
     anden.position.set(x, 0.09, 0);
     anden.receiveShadow = true;
@@ -497,21 +646,30 @@ function construirAvenidaYAndenes() {
 // (Los edificios .glb quedaron en pausa; respaldo en _guardado-glb-edificios/.)
 function construirEdificios() {
   const PISO = 3; // metros por piso
-  // Paleta de colores de fachada neutros/calidos para variedad.
-  const colores = [0xc9b8a3, 0xb7a894, 0xcdbfae, 0xa89a86, 0xbfae99];
+  // Colores de ladrillo por edificio (se reparten). Tonos Medellin.
+  const coloresLadrillo = CONFIG.texturas.ladrillo.colores;
+  // Cache de texturas de ladrillo por color (no regenerar por edificio).
+  const texCache = new Map();
 
   // Acumuladores de matrices para VENTANAS y PUERTAS de todos los edificios.
-  // Se instancian una sola vez al final (2 draw calls para toda la ciudad).
+  // Se instancian una sola vez al final (pocas draw calls).
   const matricesVentana = [];
   const matricesPuerta = [];
 
   manzana.edificios.forEach((e, i) => {
     const altura = e.pisos * PISO;
     const geo = new THREE.BoxGeometry(e.ancho, altura, e.fondo);
-    const mat = new THREE.MeshStandardMaterial({
-      color: colores[i % colores.length],
-      roughness: 0.9
-    });
+    // Textura de ladrillo (cacheada por color).
+    const colL = coloresLadrillo[i % coloresLadrillo.length];
+    if (!texCache.has(colL)) texCache.set(colL, texturaLadrillo(colL));
+    const texBase = texCache.get(colL);
+    // Clonar la textura para ajustar la repeticion a este edificio (una fila
+    // de ladrillos ~ cada 2.5 m, columnas ~ cada 3 m).
+    const tex = texBase.clone();
+    tex.needsUpdate = true;
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(Math.max(1, Math.round(e.ancho / 6)), Math.max(1, Math.round(altura / 6)));
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
     const edificio = new THREE.Mesh(geo, mat);
     edificio.position.set(e.x, altura / 2, e.z);
     edificio.castShadow = true;
@@ -520,13 +678,15 @@ function construirEdificios() {
     // Datos para el modo termico: pared tibia con gradiente vertical.
     edificio.userData.termico = {
       temp: CONFIG.temperaturas.paredEdificio,
-      gradiente: 6, alturaMin: 0, alturaMax: altura
+      gradiente: 6, alturaMin: 0, alturaMax: altura,
+      colorReal: colL   // color de ladrillo (para el fundido de la transicion)
     };
     scene.add(edificio);
 
     // Sombra de contacto bajo el edificio (un poco mas grande que su base).
     sombraContacto(e.x, e.z, e.ancho / 2 + 1.2, e.fondo / 2 + 1.2, 0.04);
 
+    // Ventanas y puertas de este edificio -> se acumulan en los arreglos.
     // Ventanas y puertas de este edificio -> se acumulan en los arreglos.
     repartirAberturas(e, altura, matricesVentana, matricesPuerta);
 
@@ -551,13 +711,13 @@ function construirEdificios() {
     refs.termicas.push(cub);
   });
 
-  // Crear los InstancedMesh de ventanas y puertas con todo lo acumulado.
+  // Crear los InstancedMesh de ventanas y puertas con lo acumulado.
   crearVentanasInstanciadas(matricesVentana);
   crearPuertasInstanciadas(matricesPuerta);
 }
 
-// Calcula las posiciones de ventanas (rejilla en cada una de las 4 caras) y de
-// puertas (planta baja) de un edificio, acumulandolas como matrices.
+// Calcula las posiciones de ventanas (rejilla en cada una de las 4 caras) y
+// puertas (planta baja) de un edificio.
 function repartirAberturas(e, altura, outVentanas, outPuertas) {
   const f = CONFIG.fachadas;
   const PISO = f.alturaPiso;
@@ -615,8 +775,11 @@ function crearVentanasInstanciadas(matrices) {
   if (matrices.length === 0) return;
   const f = CONFIG.fachadas;
   const mat = new THREE.MeshStandardMaterial({
-    color: f.colorVentana, roughness: 0.25, metalness: 0.0,
-    emissive: new THREE.Color(f.colorVentanaSol), emissiveIntensity: 0.0
+    color: f.colorVentana,
+    roughness: 0.12,      // muy liso = aspecto de vidrio
+    metalness: 0.6,       // algo metalico para "atrapar" luz como un reflejo
+    emissive: new THREE.Color(f.colorVentana),
+    emissiveIntensity: 0.15
   });
   const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, matrices.length);
   matrices.forEach((mm, i) => inst.setMatrixAt(i, mm));
@@ -638,10 +801,17 @@ function crearPuertasInstanciadas(matrices) {
   scene.add(inst);
 }
 
-// Reflejo del sol en las ventanas segun la hora (calidez 0=mediodia, 1=tarde).
+
+
 function actualizarVentanas(calidez) {
   if (!_ventanasMesh) return;
-  _ventanasMesh.material.emissiveIntensity = 0.15 + 0.6 * calidez;
+  const f = CONFIG.fachadas;
+  const azul = new THREE.Color(f.colorVentana);
+  const dorado = new THREE.Color(f.colorVentanaSol);
+  const col = azul.clone().lerp(dorado, calidez);
+  _ventanasMesh.material.color.copy(col);
+  _ventanasMesh.material.emissive.copy(col);
+  _ventanasMesh.material.emissiveIntensity = 0.12 + 0.5 * calidez;
 }
 
 // -------------------------------------------------------------
@@ -1154,6 +1324,123 @@ function crearPinTitulo(pi) {
   return sprite;
 }
 
+// -------------------------------------------------------------
+//  MOBILIARIO URBANO (postes de luz, bancas, semaforos)
+// -------------------------------------------------------------
+function construirMobiliario() {
+  const cfg = CONFIG.mobiliario;
+  const grupo = new THREE.Group();
+  grupo.name = 'mobiliario';
+  const largo = manzana.avenida.largo;
+
+  // --- Postes de luz, repartidos a lo largo de cada acera ---
+  const np = cfg.postes.cantidadPorLado;
+  for (let lado = -1; lado <= 1; lado += 2) {
+    for (let i = 0; i < np; i++) {
+      const z = -largo / 2 + (i + 0.5) * (largo / np);
+      grupo.add(crearPoste(lado * cfg.bordeX, z, lado));
+    }
+  }
+
+  // --- Bancas, intercaladas ENTRE los postes (medio intervalo de desfase)
+  // para que no se traslapen con ellos. ---
+  const nb = cfg.bancas.cantidadPorLado;
+  const pasoPoste = largo / np;
+  for (let lado = -1; lado <= 1; lado += 2) {
+    for (let i = 0; i < nb; i++) {
+      // Colocar en los huecos entre postes: desfase de medio paso de poste.
+      const z = -largo / 2 + (i + 1) * (largo / (nb + 1)) + pasoPoste / 2;
+      grupo.add(crearBanca(lado * cfg.bordeX, z, lado));
+    }
+  }
+
+  // --- Semaforos cerca de los extremos (como en una interseccion) ---
+  [-1, 1].forEach(lado => {
+    [-largo / 2 + 6, largo / 2 - 6].forEach(z => {
+      grupo.add(crearSemaforo(lado * cfg.bordeX, z, lado));
+    });
+  });
+
+  // Teñido en modo termico (mobiliario tibio, como estructura urbana).
+  grupo.userData.termico = { temp: CONFIG.temperaturas.paredEdificio };
+  scene.add(grupo);
+  refs.mobiliario = grupo;
+}
+
+// Poste de luz: mastil + brazo + luminaria. 'lado' orienta el brazo hacia la calle.
+function crearPoste(x, z, lado) {
+  const cfg = CONFIG.mobiliario.postes;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.6, metalness: 0.4 });
+  const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, cfg.altura, 6), mat);
+  mastil.position.y = cfg.altura / 2;
+  mastil.castShadow = true;
+  g.add(mastil);
+  // Brazo horizontal hacia la calle (−lado, porque el poste esta al borde exterior).
+  const brazo = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.6, 6), mat);
+  brazo.rotation.z = Math.PI / 2;
+  brazo.position.set(-lado * 0.8, cfg.altura - 0.2, 0);
+  g.add(brazo);
+  // Luminaria (caja emisiva calida).
+  const lamp = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.2, 0.35),
+    new THREE.MeshStandardMaterial({ color: cfg.colorLampara, emissive: cfg.colorLampara, emissiveIntensity: 0.4, roughness: 0.5 })
+  );
+  lamp.position.set(-lado * 1.5, cfg.altura - 0.3, 0);
+  g.add(lamp);
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// Banca: asiento + respaldo + dos patas. Mira hacia la calle.
+function crearBanca(x, z, lado) {
+  const cfg = CONFIG.mobiliario.bancas;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.9 });
+  const asiento = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 1.8), mat);
+  asiento.position.y = 0.45; asiento.castShadow = true;
+  g.add(asiento);
+  const respaldo = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, 1.8), mat);
+  respaldo.position.set(lado * 0.2, 0.7, 0);
+  g.add(respaldo);
+  [-0.7, 0.7].forEach(dz => {
+    const pata = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.45, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x40464c, roughness: 0.7, metalness: 0.3 }));
+    pata.position.set(0, 0.22, dz);
+    g.add(pata);
+  });
+  g.position.set(x, 0, z);
+  // El respaldo ya se coloca del lado del edificio (x = lado*0.2), asi que la
+  // banca mira a la calle en ambos lados SIN girar. (El giro anterior volteaba
+  // mal las del lado izquierdo.)
+  return g;
+}
+
+// Semaforo: mastil + caja con tres luces (roja, amarilla, verde).
+function crearSemaforo(x, z, lado) {
+  const cfg = CONFIG.mobiliario.semaforos;
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: cfg.color, roughness: 0.6, metalness: 0.3 });
+  const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, cfg.altura, 6), mat);
+  mastil.position.y = cfg.altura / 2; mastil.castShadow = true;
+  g.add(mastil);
+  // Caja de luces en lo alto, hacia la calle.
+  const caja = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.1, 0.3), mat);
+  caja.position.set(-lado * 0.3, cfg.altura - 0.2, 0);
+  g.add(caja);
+  const luces = [[0.35, 0xff3b30], [0.0, 0xffcc00], [-0.35, 0x34c759]];
+  luces.forEach(([dy, col]) => {
+    const luz = new THREE.Mesh(new THREE.CircleGeometry(0.12, 10),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.5 }));
+    luz.position.set(-lado * 0.3 - lado * 0.16, cfg.altura - 0.2 + dy, 0);
+    luz.rotation.y = -lado * Math.PI / 2;
+    g.add(luz);
+  });
+  g.position.set(x, 0, z);
+  return g;
+}
+
+// Respaldo por codigo (si fallan los .glb de arbol): troncos + copas simples.
 function construirArbolesRespaldo(posiciones, grupo) {
   const n = posiciones.length;
   const troncoMat = new THREE.MeshStandardMaterial({ color: 0x5b4733, roughness: 1 });
@@ -1526,7 +1813,10 @@ function materialTermico(tempBase, opts = {}) {
       uNArboles:   { value: nArboles },
       uArboles:    { value: arbolesXZ },
       uEnfriaMax:  { value: t.enfriamientoArbol },
-      uEnfriaRadio:{ value: t.radioEnfriamiento }
+      uEnfriaRadio:{ value: t.radioEnfriamiento },
+      // Mezcla 0..1 para la transicion: 0 = color realista aprox, 1 = termico.
+      uMezcla:     { value: 1 },
+      uColorReal:  { value: new THREE.Color(opts.colorReal || 0x808080) }
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -1548,6 +1838,8 @@ function materialTermico(tempBase, opts = {}) {
       uniform int uNArboles;
       uniform vec2 uArboles[${MAX_ARBOLES_TERMICO}];
       uniform float uEnfriaMax, uEnfriaRadio;
+      uniform float uMezcla;
+      uniform vec3 uColorReal;
       varying vec3 vWorldPos;
       ${INFERNO_GLSL}
       ${RUIDO_GLSL}
@@ -1578,10 +1870,20 @@ function materialTermico(tempBase, opts = {}) {
         }
 
         float tt = (temp - uEscalaMin) / (uEscalaMax - uEscalaMin);
-        gl_FragColor = vec4(inferno(tt), 1.0);
+        vec3 colTermico = inferno(tt);
+        // Transicion: mezcla suave entre el color realista aprox y el termico.
+        vec3 col = mix(uColorReal, colTermico, uMezcla);
+        gl_FragColor = vec4(col, 1.0);
       }
     `
   });
+}
+
+// Color aproximado de un material realista (para el fundido del termico).
+// Si tiene color, lo usa; si solo tiene textura, un gris medio tirando a su tipo.
+function colorAproxMaterial(mat, fallback = 0x8a8278) {
+  if (mat && mat.color) return mat.color.getHex();
+  return fallback;
 }
 
 // Pone en modo termico: cada superficie termica cambia su material por un
@@ -1604,7 +1906,10 @@ function pintarTermico() {
     }
     // Crear/actualizar el material termico con la temperatura base actual.
     if (!mesh.userData.matTermico) {
-      mesh.userData.matTermico = materialTermico(temp, { enfriaArboles: enfria });
+      mesh.userData.matTermico = materialTermico(temp, {
+        enfriaArboles: enfria,
+        colorReal: colorAproxMaterial(mesh.userData.matRealista)
+      });
     } else {
       mesh.userData.matTermico.uniforms.uTempBase.value = temp;
     }
@@ -1643,7 +1948,8 @@ function aplicarTermicoEscena(activar) {
       if (!o.userData.matTermico) {
         o.userData.matTermico = materialTermico(cfg.temp, {
           gradiente: cfg.gradiente || 0,
-          alturaMin: cfg.alturaMin, alturaMax: cfg.alturaMax
+          alturaMin: cfg.alturaMin, alturaMax: cfg.alturaMax,
+          colorReal: cfg.colorReal || colorAproxMaterial(o.userData.matRealista)
         });
       }
       o.material = o.userData.matTermico;
@@ -1719,6 +2025,42 @@ function alternarTermico() {
   if (ley) ley.style.display = modoTermico ? 'flex' : 'none';
   // El aire ondulante solo se ve en 'hoy' y en modo realista.
   actualizarAire();
+
+  // Transicion animada del fundido realista<->termico (uniform uMezcla).
+  animarFundidoTermico(modoTermico);
+}
+
+// Recorre todos los materiales termicos activos y les fija uMezcla (0..1).
+function setMezclaTermica(v) {
+  scene.traverse(o => {
+    const m = o.userData && o.userData.matTermico;
+    if (m && m.uniforms && m.uniforms.uMezcla) m.uniforms.uMezcla.value = v;
+  });
+}
+
+// Anima el fundido realista<->termico. Al ENTRAR, refrescarVisual ya aplico
+// los materiales termicos: animamos uMezcla 0->1. Al SALIR, refrescarVisual ya
+// restauro los realistas; los re-aplicamos un instante para desvanecerlos de
+// 1->0 y al terminar restauramos de nuevo.
+let fundidoTermicoId = 0;
+function animarFundidoTermico(entrando) {
+  const miId = ++fundidoTermicoId;
+  const DUR = 0.6;
+  if (!entrando) {
+    // Volver a poner los materiales termicos para poder desvanecerlos.
+    aplicarTermicoEscena(true);
+    refs.termicas.forEach(mesh => {
+      if (mesh.userData.matTermico) mesh.material = mesh.userData.matTermico;
+    });
+  }
+  setMezclaTermica(entrando ? 0 : 1);
+  animar(DUR, (t) => {
+    if (miId !== fundidoTermicoId) return;
+    setMezclaTermica(entrando ? t : 1 - t);
+  }, () => {
+    if (miId !== fundidoTermicoId) return;
+    if (!entrando) pintarRealista();   // restaurar materiales reales al terminar
+  });
 }
 
 // -------------------------------------------------------------

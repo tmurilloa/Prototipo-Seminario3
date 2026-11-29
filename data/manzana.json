@@ -11,21 +11,21 @@
   },
 
   "andenes": {
-    "_descripcion": "Dos andenes (aceras) a cada lado de la avenida. Mas anchos para que quepan los arboles sin tocar las fachadas.",
-    "ancho": 6,
+    "_descripcion": "Dos andenes (aceras) a cada lado de la avenida. Mas anchos para que quepan los arboles, la franja verde y la vegetacion sin apretarse.",
+    "ancho": 8,
     "largo": 120
   },
 
   "edificios": [
-    { "_nota": "costado oeste, norte a sur", "x": -23, "z": -34, "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x+" },
-    { "x": -23, "z": -11, "ancho": 16, "fondo": 22, "pisos": 8, "frente": "x+" },
-    { "x": -23, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 3, "frente": "x+" },
-    { "x": -23, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 6, "frente": "x+" },
+    { "_nota": "costado oeste, norte a sur", "x": -26, "z": -34, "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x+" },
+    { "x": -26, "z": -11, "ancho": 16, "fondo": 22, "pisos": 8, "frente": "x+" },
+    { "x": -26, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 3, "frente": "x+" },
+    { "x": -26, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 6, "frente": "x+" },
 
-    { "_nota": "costado este, norte a sur", "x": 23, "z": -34, "ancho": 16, "fondo": 22, "pisos": 4, "frente": "x-" },
-    { "x": 23, "z": -11, "ancho": 16, "fondo": 22, "pisos": 7, "frente": "x-" },
-    { "x": 23, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 2, "frente": "x-" },
-    { "x": 23, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x-" }
+    { "_nota": "costado este, norte a sur", "x": 26, "z": -34, "ancho": 16, "fondo": 22, "pisos": 4, "frente": "x-" },
+    { "x": 26, "z": -11, "ancho": 16, "fondo": 22, "pisos": 7, "frente": "x-" },
+    { "x": 26, "z": 12,  "ancho": 16, "fondo": 22, "pisos": 2, "frente": "x-" },
+    { "x": 26, "z": 35,  "ancho": 16, "fondo": 22, "pisos": 5, "frente": "x-" }
   ],
 
   "arboles": {
