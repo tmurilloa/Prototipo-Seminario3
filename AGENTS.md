@@ -157,6 +157,27 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
     - **Mobiliario urbano**: postes, bancas, semaforos. `construirMobiliario`, `CONFIG.mobiliario`.
     - **Transicion animada del termico**: fundido 0.6 s (uniform `uMezcla` + `uColorReal`
       por tipo). `animarFundidoTermico`, `setMezclaTermica`, `colorAproxMaterial`.
+15. **Datos y teoria anclados al anexo tecnico (Fase 12 hecha).** El equipo decidio NO
+    cambiar la manzana (la geometria ilustrativa representa bien el mensaje). En su lugar
+    se dio credibilidad con los datos y la teoria de `data/teoria_datos.md` (balance de
+    energia superficial). SOLO datos y textos; NO hay motor de fisica en vivo (descartado:
+    no aporta mensaje nuevo —la temp. del aire es entrada, no salida— y arriesga los 72 fps
+    / estereo VR). Lo hecho:
+    - **`CONFIG.fisica`**: ficha por superficie (cubierta, anden, asfalto, zonaVerde,
+      copaArbol) con albedo hoy/solucion, emisividad, capacidad termica, fraccion al suelo,
+      EF, NDVI (del doc seccion 4.1 / Anexo A). Documentada, NO se consume en vivo: ancla
+      cada temperatura a su fisica.
+    - **Temperaturas calibradas** a las metas del doc (seccion 9). Unico cambio de valor:
+      `andenOscuro` 43 -> 44 °C (ΔT anden 4.5, dentro de 4-7). Verificado que las 4 metas
+      se cumplen (cubierta 10, anden 4.5, sombra 9.5, LST base 44).
+    - **Pines enriquecidos** (`CONFIG.puntosInteres[].detalle`) con el "por que" fisico:
+      albedo, ~480 W/m2 menos de sol, claro mate (no deslumbra), y el doble efecto de los
+      arboles (sombra + evapotranspiracion, separados). Max 5 lineas por pin.
+    - **Nota del panel reformulada** (`dibujarPanel`): encuadre positivo "Mide temperatura
+      de SUPERFICIE (igual que la camara termica)" en vez de "no son mediciones...".
+    - **Leyenda termica** (index.html) sincronizada 35 -> 32 °C con `escalaMin`. Sin tocar
+      el importmap/CSP. Sin referencias bibliograficas en pantalla (van en la charla).
+
 
 ---
 
@@ -212,8 +233,12 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
 index.html            Interfaz (botones, deslizador, HUD, mirilla, leyenda) + import map.
 src/main.js           Todo el código de la escena (~1200 líneas, comentado).
 data/manzana.json     Geometría ILUSTRATIVA (avenida, andenes, edificios, árboles).
-data/config.js        CONFIG: proyecto, temperaturas, escena, colores, cielo, fachadas,
-                      arboles (.glb), vegetacion (.glb). Todo editable sin tocar código.
+data/config.js        CONFIG: proyecto, fisica (ficha por superficie), temperaturas,
+                      escena, colores, cielo, fachadas, arboles (.glb), vegetacion (.glb),
+                      puntosInteres. Todo editable sin tocar código.
+data/teoria_datos.md  ANEXO TECNICO (fuente de verdad de datos y teoria): modelo de
+                      balance de energia superficial, valores por superficie (sec. 4.1 /
+                      Anexo A) y metas de calibracion (sec. 9). Se consulta, NO se modifica.
 libs/three/           Copia local de three.module.js + addons (PointerLockControls,
                       VRButton, GLTFLoader, utils/BufferGeometryUtils).
 assets/naturaleza/    Los 14 .glb en uso (árboles, arbustos, flores, pasto). SE PUBLICA.
@@ -349,13 +374,47 @@ Orden por impacto/esfuerzo. Entre paréntesis, qué se necesita del usuario.
   - ¿Rinde bien el humo de los exhostos y la escena ya cargada (montañas, mobiliario)?
   - ¿Tamano/distancia correctos del panel de detalle de los pines (20 m) y del panel general?
 
-- **Fase 12 — Pasar de genérico a su proyecto:** manzana real (reemplaza manzana.json);
-  fotos del sector para colores/árboles/andén; cifras y temperaturas afinadas en config.js
-  (el usuario pasara todos los datos reales aqui). *(Es el mayor salto de credibilidad
-  ante un jurado.)*
+- **Fase 12 — Datos y teoría (anclar al documento físico): ✅ HECHA.** El equipo
+  DECIDIO NO cambiar la manzana: la geometria ilustrativa representa bien lo que se
+  quiere demostrar y no se vio necesario modelar una calle real de Industriales. En su
+  lugar, la fase se reenfoco a dar CREDIBILIDAD con los datos y la teoria del anexo
+  tecnico `data/teoria_datos.md` (modelo de balance de energia superficial). Decision de
+  alcance: SOLO datos y textos, NO se implemento motor de fisica en vivo (eso seria la
+  "fase 2 opcional" del documento, secciones 6-8; se descarto por no aportar mensaje
+  nuevo —la temp. del aire es ENTRADA, no salida— y por riesgo a los 72 fps / estereo VR).
+  Lo hecho:
+  - **Ficha fisica por superficie** en `CONFIG.fisica` (config.js): albedo hoy/solucion,
+    emisividad, capacidad termica, fraccion al suelo, EF y NDVI, tomados de la seccion 4.1
+    / Anexo A del documento. Documentada, NO se consume en vivo: ancla cada temperatura a
+    su fisica (trazabilidad dato<->fisica para el jurado).
+  - **Temperaturas CALIBRADAS** a las metas del documento (seccion 9). Unico cambio:
+    `andenOscuro` 43 -> 44 °C para que ΔT anden (44 -> 39.5 = 4.5 °C) entre en la meta
+    4-7 °C. Verificado: ΔT cubierta 10 (meta 8-12), anden 4.5 (4-7), bajo sombra 9.5
+    (6-10), LST base 44. Las 4 metas se cumplen.
+  - **Textos de los 3 pines enriquecidos** (`CONFIG.puntosInteres[].detalle`) con el
+    "por que" fisico anclado: albedo, "~480 W/m2 menos de sol" (cubiertas), claro mate que
+    no deslumbra (andenes), y el doble efecto SEPARADO de los arboles —sombra +
+    evapotranspiracion— (seccion 5.4). Max 5 lineas por pin (limite del canvas de detalle).
+  - **Nota de alcance del panel reformulada** (en `dibujarPanel`, main.js) a un encuadre
+    POSITIVO: "Mide temperatura de SUPERFICIE (igual que la camara termica)" en vez de la
+    antigua "No son mediciones... hipotesis por verificar". Declara que es comparable con
+    la maqueta/satelite (seccion 1), sin sonar como limitacion en contra. SIN referencias
+    bibliograficas en pantalla (van en la exposicion oral).
+  - **Leyenda termica de index.html sincronizada** 35 -> 32 °C para coincidir con
+    `CONFIG.temperaturas.escalaMin` (NO se toco el bloque importmap/CSP). Comentario
+    anadido para mantener ambos en sync.
+  - `data/teoria_datos.md` es la FUENTE DE VERDAD de todos los datos y la teoria. No se
+    modifica; se consulta.
 
-MVP sugerido para la muestra: Fases 7 y 8 dan "se ve bien y es viable"; 9, 10 y 11 lo
-dejan sólido; 12 cuando el equipo decida la manzana real.
+MVP sugerido para la muestra: Fases 7 y 8 dan "se ve bien y es viable"; 9, 10, 11 y 12 lo
+dejan solido y creible. Solo falta la verificacion en gafas (abajo).
+
+- **UNICO PENDIENTE — Verificacion VR con la Quest 3 (del usuario, no es
+  implementacion).** Toda la construccion esta hecha; lo que falta es confirmar en gafas
+  el checklist que ya estaba anotado (ver "Verificacion VR" mas arriba en esta seccion):
+  mareo de la vista aerea inclinada 60°, boton A/X del mando, rendimiento del humo y la
+  escena cargada, y tamano/distancia del panel de detalle de los pines (20 m) y del panel
+  general. Si algo falla en gafas, ajustar segun lo anotado.
 
 ---
 

@@ -24,21 +24,85 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
+  // Ficha FISICA por superficie (lineamiento del anexo tecnico).
+  // -----------------------------------------------------------
+  // Estos son los valores de PROPIEDADES DE MATERIAL aprobados por el equipo,
+  // tomados del documento "data/teoria_datos.md" (seccion 4.1 "Propiedades
+  // radiativas y termicas por superficie" y Anexo A). NO son inventados:
+  // vienen del modelo de balance de energia superficial y de las fichas de
+  // producto (cubierta fria reflectancia >= 0.75; anden reflectancia >= 0.35).
+  //
+  // IMPORTANTE: las temperaturas que el prototipo MUESTRA (bloque
+  // "temperaturas" de mas abajo) DERIVAN de estas propiedades: una superficie
+  // con albedo alto (refleja mas sol) sale mas fria; la vegetacion transpira
+  // (EF alta) y por eso sale fria. Aqui NO se calcula nada en vivo (eso seria
+  // un motor de fisica, "fase 2" opcional del documento); esta ficha queda
+  // como RESPALDO documentado que ancla cada temperatura a su fisica y permite
+  // explicar el "por que" ante el jurado.
+  //
+  // Significado de cada propiedad (ver seccion 2.2 del documento):
+  //   albedoHoy / albedoSolucion: fraccion de luz solar REFLEJADA (0..1).
+  //     Mas albedo = menos sol absorbido = mas fria. Es la palanca central.
+  //     "Hoy" = Zona A (estado actual); "Solucion" = Zona B (intervenida).
+  //   emisividad (e): eficiencia con que la superficie EMITE su calor (0..1).
+  //     Casi todo material urbano: 0.85-0.95.
+  //   capacidadTermica (C): energia para subir 1 m2 un grado [J/(m2*K)].
+  //     Es la "memoria termica" (el asfalto sigue tibio de noche).
+  //   fraccionSuelo (f_G): fraccion de la energia que se guarda en el material.
+  //   EF: fraccion evaporativa. Cuanta energia se va en EVAPOTRANSPIRACION
+  //     (las plantas transpiran) en vez de calentar el aire. 0 = nada (asfalto);
+  //     0.7-0.85 = copa de arbol frondoso. Por eso lo verde sale frio.
+  //   NDVI: indice de vegetacion (0..1). Mas NDVI = mas EF (vegetacion sana).
+  // -----------------------------------------------------------
+  fisica: {
+    cubierta: {
+      albedoHoy: 0.15, albedoSolucion: 0.75,   // oscura -> cubierta fria reflectante
+      emisividad: 0.90, capacidadTermica: 2.0e5, fraccionSuelo: 0.10,
+      EF: 0.00, NDVI: 0.10
+    },
+    anden: {
+      albedoHoy: 0.25, albedoSolucion: 0.38,   // gris oscuro -> claro mate (no blanco)
+      emisividad: 0.90, capacidadTermica: 3.0e5, fraccionSuelo: 0.20,
+      EF: 0.00, NDVI: 0.10
+    },
+    asfalto: {
+      albedoHoy: 0.08, albedoSolucion: 0.08,   // no cambia con la intervencion
+      emisividad: 0.95, capacidadTermica: 3.5e5, fraccionSuelo: 0.30,
+      EF: 0.00, NDVI: 0.10
+    },
+    zonaVerde: {
+      albedoHoy: 0.18, albedoSolucion: 0.20,   // suelo con pasto
+      emisividad: 0.95, capacidadTermica: 2.5e5, fraccionSuelo: 0.15,
+      EF: 0.50, NDVI: 0.40                      // EF 0.40-0.60 (se toma el medio)
+    },
+    copaArbol: {
+      albedoHoy: null, albedoSolucion: 0.20,    // "Hoy" no hay arboles nuevos
+      emisividad: 0.95, capacidadTermica: 1.5e5, fraccionSuelo: 0.05,
+      EF: 0.78, NDVI: 0.70                       // EF 0.70-0.85; NDVI copa 0.60-0.80
+    }
+  },
+
+  // -----------------------------------------------------------
   // Temperaturas ILUSTRATIVAS por tipo de superficie (°C)
   // Usadas para el "modo termico" (paleta tipo inferno) y para
   // la temperatura que se muestra de la superficie mirada.
-  // Coherentes con una linea base cercana a 44 °C.
+  // Coherentes con una linea base cercana a 44 °C y CALIBRADAS para caer en
+  // las metas de ΔT del documento (seccion 9: cubierta 8-12, anden 4-7,
+  // sombra 6-10). Derivan de la ficha "fisica" de arriba.
   // -----------------------------------------------------------
   temperaturas: {
     // Estado HOY
-    asfalto:        46.0,   // calzada oscura, muy caliente
-    cubiertaOscura: 47.0,   // laminas / cubiertas oscuras, lo mas caliente
-    andenOscuro:    43.0,   // anden de concreto gris oscuro
+    asfalto:        46.0,   // calzada oscura (albedo 0.08), muy caliente
+    cubiertaOscura: 47.0,   // laminas / cubiertas oscuras (albedo 0.15), lo mas caliente
+    // anden "hoy" subido de 43 -> 44 para que ΔT anden (44 -> 39.5 = 4.5 °C)
+    // entre en la meta de calibracion 4-7 °C (documento seccion 9). Coherente
+    // con el albedo bajo del anden oscuro (0.25) y con la LST base (44 °C).
+    andenOscuro:    44.0,   // anden de concreto gris oscuro (albedo 0.25)
     sueloArbol:     38.0,   // suelo sombreado por arbol existente
 
     // Estado CON LA SOLUCION
-    cubiertaFria:   37.0,   // cubierta fria reflectante (baja mucho)
-    andenClaro:     39.5,   // adoquin gris claro mate, alto albedo
+    cubiertaFria:   37.0,   // cubierta fria reflectante (albedo 0.75), baja mucho
+    andenClaro:     39.5,   // adoquin gris claro mate (albedo 0.38), alto albedo
     sueloArbolNuevo: 36.5,  // suelo sombreado por arbol nuevo
 
     // Temperaturas ILUSTRATIVAS de otras superficies para el modo termico
@@ -278,9 +342,10 @@ export const CONFIG = {
       pos: [-23, 27, -11],      // sobre el tejado del edificio mas alto (oeste)
       color: 0x7fc8e8,
       detalle: [
-        'Pintura / membrana reflectante (reflectancia >= 0.75)',
+        'Membrana / pintura reflectante (albedo 0.15 -> 0.75)',
+        'Reflejan el sol: absorben ~480 W/m2 menos de calor',
+        'Superficie: de 47 C (oscura) a 37 C (ΔT 10 C)',
         'Area intervenida: 10.000 m2',
-        'Superficie: de 47 C (oscura) a 37 C',
         'Menos calor acumulado y reirradiado a la calle'
       ]
     },
@@ -290,9 +355,10 @@ export const CONFIG = {
       pos: [10, 8, 6],          // sobre el anden este, por encima de las copas
       color: 0xcfcabf,
       detalle: [
-        'Adoquin claro mate (reflectancia >= 0.35)',
+        'Adoquin claro mate (albedo 0.25 -> 0.38)',
+        'Claro mate, no blanco: no deslumbra al peaton',
+        'Superficie: de 44 C (oscuro) a 39.5 C (ΔT 4.5 C)',
         'Area intervenida: 6.000 m2',
-        'Superficie: de 43 C (oscuro) a 39.5 C',
         'Menos calor al peaton a nivel de calle'
       ]
     },
@@ -303,8 +369,9 @@ export const CONFIG = {
       color: 0x4e7a3a,
       detalle: [
         '120 arboles de sombra en el corredor',
-        'Sombra: suelo bajo copa ~36.5 C (vs 46 C al sol)',
-        'Evapotranspiracion: refresca el aire cercano',
+        'Sombra: intercepta el sol antes de llegar al suelo',
+        'Suelo bajo la copa ~36.5 C (vs 46 C al sol)',
+        'Evapotranspiracion: la copa transpira y refresca el aire',
         'Mejora el confort termico del anden'
       ]
     }

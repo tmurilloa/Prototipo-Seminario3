@@ -117,8 +117,11 @@
   <div id="mirilla"></div>
 
   <!-- Leyenda de la paleta de color (solo visible en modo termico via JS) -->
+  <!-- Extremos de la escala: deben coincidir con CONFIG.temperaturas
+       escalaMin (32) y escalaMax (48) en data/config.js. Si cambias el rango
+       alla, actualiza estos numeros aqui (no se leen del config). -->
   <div id="leyenda-termica">
-    <span>35 °C</span>
+    <span>32 °C</span>
     <div class="barra"></div>
     <span>48 °C</span>
   </div>

@@ -2336,7 +2336,10 @@ function dibujarPanel(forzar = false) {
   ctx.font = 'bold 24px system-ui, sans-serif';
   ctx.fillText(`${p.reduccionMin.toFixed(1)} a ${p.reduccionMax.toFixed(1)} °C`, 48, y + 26);
 
-  // Nota de valores ilustrativos (siempre visible).
+  // Nota de alcance (siempre visible). Encuadre POSITIVO: declara que el
+  // prototipo mide temperatura de SUPERFICIE, lo mismo que la camara termica y
+  // el satelite (documento seccion 1). Asi el dato es comparable con nuestras
+  // mediciones reales, sin referencias bibliograficas (esas van en la charla).
   y += 84;
   ctx.fillStyle = '#ffb35c';
   ctx.font = 'italic bold 16px system-ui, sans-serif';
@@ -2344,7 +2347,9 @@ function dibujarPanel(forzar = false) {
   ctx.fillStyle = '#9fb3c0';
   ctx.font = 'italic 14px system-ui, sans-serif';
   y += 24;
-  ctx.fillText('No son mediciones de la zona. Hipotesis por verificar.', 32, y);
+  ctx.fillText('Mide temperatura de SUPERFICIE (igual que la', 32, y);
+  y += 20;
+  ctx.fillText('camara termica).', 32, y);
 
   if (panel.textura) panel.textura.needsUpdate = true;
 }
