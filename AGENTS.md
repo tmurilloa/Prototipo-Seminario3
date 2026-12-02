@@ -177,24 +177,37 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
       de SUPERFICIE (igual que la camara termica)" en vez de "no son mediciones...".
     - **Leyenda termica** (index.html) sincronizada 35 -> 32 °C con `escalaMin`. Sin tocar
       el importmap/CSP. Sin referencias bibliograficas en pantalla (van en la charla).
-16. **Ajustes tras la 1a sesion con gafas Quest 3 (hecho).** El usuario probo en VR y
-    pidio 4 correcciones:
+16. **Ajustes tras las sesiones con gafas Quest 3 (hecho, 2 rondas).** El usuario probo
+    en VR y pidio correcciones. Estado FINAL de cada una:
     - **Vista aerea menos picada:** `CONFIG.camaraAerea.inclinacionGrados` 60 -> 45. Mas
       horizontal, se aprecia mejor la avenida. (En VR inclina el dolly ese angulo.)
-    - **Panel de detalle de los pines VERTICAL en VR:** antes copiaba `camera.quaternion`
-      y heredaba el cabeceo del dolly aereo (salia ladeado, no se leia). Ahora
-      `actualizarPinMirado` lo coloca con la direccion de mirada APLANADA al horizonte y
-      lo orienta solo en yaw (queda vertical y de cara). Tambien se baja con el "abajo"
-      del mundo, no el de la camara.
-    - **HUD del panel general PEGADO A LA CABEZA en VR:** antes estaba clavado en el mundo
-      y al girar la cabeza se perdia. Ahora en VR el panel se hace hijo de la camara
-      (`engancharPanelVR` en `sessionstart`, `desengancharPanelVR` en `sessionend`) y queda
-      fijo abajo-izquierda siguiendo la mirada. Posicion en `CONFIG.hudVR` (x,y,z,escala).
-      En escritorio NO cambia (sigue clavado en el mundo + HUD CSS en la esquina).
-    - **Locomocion con joystick en VR:** ver la decision actualizada en la seccion 3
-      (`moverVR`, `CONFIG.vr`). Continuo, suave, SOLO en vista suelo.
-    PENDIENTE: confirmar los 4 en una 2a sesion de gafas (sobre todo si la locomocion
-    continua marea: si marea, bajar `CONFIG.vr.velocidad` o desactivar `CONFIG.vr.movimiento`).
+    - **Panel de detalle de los pines PERPENDICULAR a la mirada:** en VR, mirando
+      inclinado (vista aerea 45°), debe leerse de frente. `actualizarPinMirado` coloca el
+      panel en la direccion REAL de mirada y le copia la orientacion de la camara
+      (`camera.getWorldQuaternion`), asi queda perpendicular a la vista y legible aunque
+      se mire hacia abajo. (En la 1a ronda se dejo vertical; el usuario pidio que quedara
+      perpendicular a la mirada, que es como esta ahora.)
+    - **HUD del panel general PEGADO A LA CABEZA en VR:** antes clavado en el mundo, se
+      perdia al girar. 1er intento (hacerlo hijo de `camera`) NO funciono: en WebXR el
+      render usa camaras estereo derivadas y los hijos de la PerspectiveCamera no se
+      dibujaban. Solucion FINAL: `actualizarHudVR` reposiciona el panel en el MUNDO cada
+      frame usando `camera.getWorldPosition/Quaternion` + un offset local (abajo-izq).
+      Flag `panel.enVR` (lo ponen `engancharPanelVR`/`desengancharPanelVR` en
+      `sessionstart`/`sessionend`). Posicion en `CONFIG.hudVR` (x,y,z,escala). En
+      escritorio NO cambia (clavado en el mundo + HUD CSS en la esquina).
+    - **Locomocion con joystick en VR:** ver la decision en la seccion 3 (`moverVR`,
+      `CONFIG.vr`). Continuo, suave, SOLO en vista suelo. FIX 2a ronda: el giro
+      izquierda/derecha estaba invertido; el vector 'derecha' tenia el signo al reves
+      (ahora `(-adelante.z, 0, adelante.x)`, correcto para Y-arriba mano derecha).
+    - **Mirilla 3D en VR (nuevo, 2a ronda):** en VR el DOM no se ve, asi que la mirilla de
+      apuntado (para los pines) no aparecia. Se anadio un punto 3D (`construirMirillaVR`,
+      `actualizarMirillaVR`) que flota en el centro de la vista y marca EXACTAMENTE donde
+      apunta el raycast de los pines (misma direccion central de camara). Solo visible en
+      VR. Config `CONFIG.mirillaVR` (distancia, tamano, color, opacidad).
+    PENDIENTE: confirmar en una 3a sesion de gafas que HUD pegado, giro corregido, mirilla
+    y panel perpendicular quedaron bien (en escritorio no se pueden ver HUD-VR ni mirilla:
+    requieren sesion WebXR). Si la locomocion marea, bajar `CONFIG.vr.velocidad` o poner
+    `CONFIG.vr.movimiento=false`.
 
 
 

@@ -55,7 +55,10 @@ const panel = {
   textura: null,
   malla: null,
   tempTexto: '—',     // temperatura de la superficie mirada
-  ultimoDibujo: 0     // para no redibujar en cada frame
+  ultimoDibujo: 0,    // para no redibujar en cada frame
+  enVR: false,        // true mientras hay sesion VR (el panel se pega a la cabeza)
+  posMundo: null,     // posicion/rotacion clavadas en el mundo (escritorio)
+  rotMundo: null
 };
 
 // Referencias a objetos que cambian entre estados (para no buscarlos cada vez).
@@ -198,6 +201,9 @@ async function init() {
   // y se suelta al salir. Fuera de VR queda clavado en el mundo (como siempre).
   renderer.xr.addEventListener('sessionstart', engancharPanelVR);
   renderer.xr.addEventListener('sessionend', desengancharPanelVR);
+
+  // Mirilla 3D para apuntar en VR (punto en el centro de la vista).
+  construirMirillaVR();
 
   // ---- Botones de interfaz en pantalla ----------------------
   document.getElementById('btn-estado').addEventListener('click', alternarEstado);
@@ -2254,7 +2260,10 @@ function moverVR(dt) {
   const adelante = new THREE.Vector3(dir.x, 0, dir.z);
   if (adelante.lengthSq() < 1e-4) adelante.set(0, 0, -1);
   adelante.normalize();
-  const derecha = new THREE.Vector3(adelante.z, 0, -adelante.x); // perpendicular
+  // Perpendicular "a la derecha" de 'adelante' (eje Y arriba, mano derecha):
+  // para adelante=(x,0,z) la derecha es (-z,0,x). (El signo estaba invertido y
+  // por eso izquierda/derecha salian al reves.)
+  const derecha = new THREE.Vector3(-adelante.z, 0, adelante.x);
 
   const d = CONFIG.vr.velocidad * dt;
   // ejeY negativo = joystick hacia arriba = avanzar; ejeX positivo = derecha.
@@ -2305,24 +2314,75 @@ function crearPanel() {
   dibujarPanel(true);
 }
 
-// Engancha el panel de datos a la camara (hijo de ella) para que en VR siga la
-// cabeza y quede fijo en una esquina de la vista. Se llama al ENTRAR en VR.
+// Marca que estamos en VR para que el loop reposicione el panel cada frame
+// pegado a la cabeza. Se llama al ENTRAR en VR.
+// (No se hace hijo de la camara: en WebXR el render usa camaras estereo
+// derivadas y los hijos de la PerspectiveCamera pueden no dibujarse. Por eso
+// lo reposicionamos en el MUNDO cada frame, ver actualizarHudVR.)
 function engancharPanelVR() {
-  if (!panel.malla || panel.malla.parent === camera) return;
-  const h = CONFIG.hudVR;
-  camera.add(panel.malla);                 // ahora su posicion/rotacion son LOCALES a la camara
-  panel.malla.position.set(h.x, h.y, h.z); // esquina abajo-izquierda, al frente
-  panel.malla.rotation.set(0, 0, 0);       // de cara al usuario (mira con la camara)
-  panel.malla.scale.setScalar(h.escala);
+  panel.enVR = true;
+  if (panel.malla) panel.malla.scale.setScalar(CONFIG.hudVR.escala);
 }
 
 // Devuelve el panel a su sitio clavado en el mundo. Se llama al SALIR de VR.
 function desengancharPanelVR() {
-  if (!panel.malla || panel.malla.parent !== camera) return;
-  scene.add(panel.malla);                  // vuelve a la escena (coords de mundo)
+  panel.enVR = false;
+  if (!panel.malla) return;
   panel.malla.position.copy(panel.posMundo);
   panel.malla.rotation.copy(panel.rotMundo);
   panel.malla.scale.setScalar(1);
+}
+
+// Reposiciona el panel pegado a la cabeza (solo en VR). Lo coloca en una esquina
+// abajo-izquierda del campo de vision y orientado de cara al usuario, usando la
+// posicion y orientacion REALES de la camara (world matrix), que en WebXR es la
+// media de las dos camaras estereo. Se llama cada frame desde el loop.
+const _hudPos = new THREE.Vector3();
+const _hudQuat = new THREE.Quaternion();
+function actualizarHudVR() {
+  if (!panel.enVR || !panel.malla) return;
+  const h = CONFIG.hudVR;
+  camera.getWorldPosition(_hudPos);
+  camera.getWorldQuaternion(_hudQuat);
+  // Offset local (abajo-izquierda, al frente) rotado por la orientacion de la
+  // cabeza y sumado a la posicion de la camara.
+  const offset = new THREE.Vector3(h.x, h.y, h.z).applyQuaternion(_hudQuat);
+  panel.malla.position.copy(_hudPos).add(offset);
+  // El panel mira en la misma direccion que la cabeza (queda de cara al usuario).
+  panel.malla.quaternion.copy(_hudQuat);
+}
+
+// Mirilla 3D para VR: un punto discreto en el centro de la vista que indica a
+// donde apunta la cabeza (para apuntar a los pines). En escritorio no se usa
+// (ahi la mirilla es el punto del DOM #mirilla). Se crea una vez y se
+// reposiciona cada frame delante de la camara.
+let mirillaVR = null;
+function construirMirillaVR() {
+  const m = CONFIG.mirillaVR;
+  const tex = texturaRadial(0.0);               // punto suave redondo (blanco)
+  const mat = new THREE.SpriteMaterial({
+    map: tex, color: m.color, transparent: true, opacity: m.opacidad,
+    depthTest: false, depthWrite: false         // siempre visible, sobre la escena
+  });
+  mirillaVR = new THREE.Sprite(mat);
+  mirillaVR.renderOrder = 11;                   // encima de casi todo
+  mirillaVR.visible = false;                    // solo se enciende en VR
+  scene.add(mirillaVR);
+}
+
+const _mirPos = new THREE.Vector3();
+const _mirDir = new THREE.Vector3();
+function actualizarMirillaVR() {
+  if (!mirillaVR) return;
+  if (!renderer.xr.isPresenting) { mirillaVR.visible = false; return; }
+  const m = CONFIG.mirillaVR;
+  camera.getWorldPosition(_mirPos);
+  camera.getWorldDirection(_mirDir);
+  // Colocar el punto a 'distancia' metros justo delante del ojo.
+  mirillaVR.position.copy(_mirPos).addScaledVector(_mirDir, m.distancia);
+  // Tamano constante aparente: escalar con la distancia.
+  mirillaVR.scale.setScalar(m.tamano * m.distancia);
+  mirillaVR.visible = true;
 }
 
 // Dibuja el contenido del panel en el canvas. Throttle: ~4 veces por segundo,
@@ -2509,28 +2569,25 @@ function actualizarPinMirado() {
         dibujarPanelDetalle(pi);
         panelDet.idActual = pi.id;
       }
-      // Colocar el panel FRENTE a la camara, a distancia fija, y un poco por
-      // DEBAJO para no tapar el pin que se esta mirando. Clave para VR: el
-      // panel debe quedar VERTICAL y "de cara" al usuario, SIN heredar el
-      // cabeceo de la cabeza/dolly (si no, en la vista aerea inclinada sale
-      // ladeado y no se lee). Por eso usamos la direccion de mirada aplanada
-      // al plano horizontal y bajamos con el "abajo" del MUNDO, no el de la camara.
+      // Colocar el panel FRENTE a la camara y PERPENDICULAR a la mirada, para
+      // que se lea de frente aunque mires inclinado (en la vista aerea a 45°).
+      // Se coloca en la direccion REAL de mirada (con cabeceo incluido) y se
+      // orienta copiando la orientacion de la camara: asi queda "de cara" al
+      // usuario sin importar cuanto incline la cabeza.
       const dist = 20;   // metros delante de la camara
       const camPos = new THREE.Vector3();
       camera.getWorldPosition(camPos);
+      const camQuat = new THREE.Quaternion();
+      camera.getWorldQuaternion(camQuat);
       const dir = new THREE.Vector3();
-      camera.getWorldDirection(dir);
-      // Direccion horizontal de la mirada (quitamos la componente vertical).
-      const dirPlano = new THREE.Vector3(dir.x, 0, dir.z);
-      if (dirPlano.lengthSq() < 1e-4) dirPlano.set(0, 0, -1); // mirando casi recto abajo
-      dirPlano.normalize();
+      camera.getWorldDirection(dir);          // direccion real de mirada
+      // "Abajo" relativo a la camara, para bajar el panel un poco y no tapar el pin.
+      const abajoCam = new THREE.Vector3(0, -1, 0).applyQuaternion(camQuat);
       panelDet.malla.position.copy(camPos)
-        .addScaledVector(dirPlano, dist)   // al frente, en horizontal
-        .addScaledVector(new THREE.Vector3(0, -1, 0), 6); // bajar (mundo), no diagonal
-      // Orientar el panel para que mire al usuario pero quede VERTICAL: solo
-      // giramos en el eje Y (yaw), sin cabeceo (pitch) ni balanceo (roll).
-      const anguloY = Math.atan2(dirPlano.x, dirPlano.z);
-      panelDet.malla.rotation.set(0, anguloY + Math.PI, 0);
+        .addScaledVector(dir, dist)           // al frente, en la direccion de mirada
+        .addScaledVector(abajoCam, 2.5);      // un poco por debajo del centro
+      // Perpendicular a la mirada: el panel adopta la orientacion de la camara.
+      panelDet.malla.quaternion.copy(camQuat);
       panelDet.malla.visible = true;
       return;
     }
@@ -2554,6 +2611,8 @@ function loop() {
   }
   actualizarHumo(dt);      // humo de exhostos (solo visible en Hoy)
   actualizarPinMirado();   // panel de detalle al mirar un pin (solo vista aerea)
+  actualizarHudVR();       // panel de datos pegado a la cabeza (solo VR)
+  actualizarMirillaVR();   // punto de apuntado en el centro de la vista (solo VR)
   renderer.render(scene, camera);
 }
 

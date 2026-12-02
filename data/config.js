@@ -175,6 +175,19 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
+  // Mirilla (punto de apuntado) en VR. En escritorio la mirilla es el punto
+  // blanco del DOM (#mirilla), pero en VR el DOM no se ve, asi que se dibuja un
+  // punto 3D pegado al centro de la vista para saber a donde apunta la cabeza
+  // (ayuda a apuntar a los pines). Solo visible en VR.
+  // -----------------------------------------------------------
+  mirillaVR: {
+    distancia: 2.0,   // m  a que distancia del ojo flota el punto
+    tamano: 0.012,    // m  radio aparente del punto (pequeno, discreto)
+    color: 0xffffff,  // color del punto
+    opacidad: 0.85    // transparencia (0..1)
+  },
+
+  // -----------------------------------------------------------
   // Texturas PROCEDURALES (dibujadas por codigo en canvas, ligeras, estilo
   // maqueta). No son imagenes externas (respeta "todo local" y 72 fps).
   // -----------------------------------------------------------
