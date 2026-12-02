@@ -187,14 +187,13 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
       (`camera.getWorldQuaternion`), asi queda perpendicular a la vista y legible aunque
       se mire hacia abajo. (En la 1a ronda se dejo vertical; el usuario pidio que quedara
       perpendicular a la mirada, que es como esta ahora.)
-    - **HUD del panel general PEGADO A LA CABEZA en VR:** antes clavado en el mundo, se
-      perdia al girar. 1er intento (hacerlo hijo de `camera`) NO funciono: en WebXR el
-      render usa camaras estereo derivadas y los hijos de la PerspectiveCamera no se
-      dibujaban. Solucion FINAL: `actualizarHudVR` reposiciona el panel en el MUNDO cada
-      frame usando `camera.getWorldPosition/Quaternion` + un offset local (abajo-izq).
-      Flag `panel.enVR` (lo ponen `engancharPanelVR`/`desengancharPanelVR` en
-      `sessionstart`/`sessionend`). Posicion en `CONFIG.hudVR` (x,y,z,escala). En
-      escritorio NO cambia (clavado en el mundo + HUD CSS en la esquina).
+    - **HUD del panel general en VR: QUITADO (decision final del usuario).** Se probo
+      pegado a la cabeza y estorbaba, asi que en VR el panel flotante 3D se OCULTA
+      (`engancharPanelVR` pone `panel.malla.visible=false` en `sessionstart`;
+      `desengancharPanelVR` lo restaura al salir). En ESCRITORIO el panel sigue igual que
+      siempre (plano 3D en el mundo + HUD CSS en la esquina). Se elimino el codigo del HUD
+      pegado (`actualizarHudVR`) y su `CONFIG.hudVR` (ya no existen). Los datos en VR se
+      ven mirando el pin (panel de detalle) y la temperatura de superficie mirada.
     - **Locomocion con joystick en VR:** ver la decision en la seccion 3 (`moverVR`,
       `CONFIG.vr`). Continuo, suave, SOLO en vista suelo. FIX 2a ronda: el giro
       izquierda/derecha estaba invertido; el vector 'derecha' tenia el signo al reves

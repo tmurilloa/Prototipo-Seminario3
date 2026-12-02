@@ -2314,42 +2314,22 @@ function crearPanel() {
   dibujarPanel(true);
 }
 
-// Marca que estamos en VR para que el loop reposicione el panel cada frame
-// pegado a la cabeza. Se llama al ENTRAR en VR.
-// (No se hace hijo de la camara: en WebXR el render usa camaras estereo
-// derivadas y los hijos de la PerspectiveCamera pueden no dibujarse. Por eso
-// lo reposicionamos en el MUNDO cada frame, ver actualizarHudVR.)
+// En VR el panel 3D de datos se OCULTA (decision del usuario: pegado a la cabeza
+// estorbaba). En escritorio el panel sigue visible en el mundo + el HUD CSS en
+// la esquina. Se llama al ENTRAR en VR.
 function engancharPanelVR() {
   panel.enVR = true;
-  if (panel.malla) panel.malla.scale.setScalar(CONFIG.hudVR.escala);
+  if (panel.malla) panel.malla.visible = false;   // fuera el HUD flotante en VR
 }
 
-// Devuelve el panel a su sitio clavado en el mundo. Se llama al SALIR de VR.
+// Vuelve a mostrar el panel en su sitio del mundo. Se llama al SALIR de VR.
 function desengancharPanelVR() {
   panel.enVR = false;
   if (!panel.malla) return;
+  panel.malla.visible = true;
   panel.malla.position.copy(panel.posMundo);
   panel.malla.rotation.copy(panel.rotMundo);
   panel.malla.scale.setScalar(1);
-}
-
-// Reposiciona el panel pegado a la cabeza (solo en VR). Lo coloca en una esquina
-// abajo-izquierda del campo de vision y orientado de cara al usuario, usando la
-// posicion y orientacion REALES de la camara (world matrix), que en WebXR es la
-// media de las dos camaras estereo. Se llama cada frame desde el loop.
-const _hudPos = new THREE.Vector3();
-const _hudQuat = new THREE.Quaternion();
-function actualizarHudVR() {
-  if (!panel.enVR || !panel.malla) return;
-  const h = CONFIG.hudVR;
-  camera.getWorldPosition(_hudPos);
-  camera.getWorldQuaternion(_hudQuat);
-  // Offset local (abajo-izquierda, al frente) rotado por la orientacion de la
-  // cabeza y sumado a la posicion de la camara.
-  const offset = new THREE.Vector3(h.x, h.y, h.z).applyQuaternion(_hudQuat);
-  panel.malla.position.copy(_hudPos).add(offset);
-  // El panel mira en la misma direccion que la cabeza (queda de cara al usuario).
-  panel.malla.quaternion.copy(_hudQuat);
 }
 
 // Mirilla 3D para VR: un punto discreto en el centro de la vista que indica a
@@ -2611,7 +2591,6 @@ function loop() {
   }
   actualizarHumo(dt);      // humo de exhostos (solo visible en Hoy)
   actualizarPinMirado();   // panel de detalle al mirar un pin (solo vista aerea)
-  actualizarHudVR();       // panel de datos pegado a la cabeza (solo VR)
   actualizarMirillaVR();   // punto de apuntado en el centro de la vista (solo VR)
   renderer.render(scene, camera);
 }

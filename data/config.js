@@ -161,20 +161,6 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
-  // HUD del panel de datos en VR. En escritorio el panel esta clavado en el
-  // mundo (abajo-izquierda) y ademas hay un HUD en pantalla. En VR eso no sirve
-  // (el usuario gira la cabeza y el panel se queda atras), asi que el panel se
-  // "engancha" a la camara: queda fijo en una esquina de la vista y SIGUE la
-  // cabeza. Estos valores son la posicion LOCAL respecto a la camara (metros).
-  // -----------------------------------------------------------
-  hudVR: {
-    x: -0.42,     // m  desplazamiento a la izquierda (negativo = izquierda)
-    y: -0.32,     // m  desplazamiento hacia abajo (negativo = abajo)
-    z: -1.1,      // m  distancia delante de la cara (negativo = al frente)
-    escala: 0.9   // factor de tamano del panel enganchado (1 = tamano base 1.1 m)
-  },
-
-  // -----------------------------------------------------------
   // Mirilla (punto de apuntado) en VR. En escritorio la mirilla es el punto
   // blanco del DOM (#mirilla), pero en VR el DOM no se ve, asi que se dibuja un
   // punto 3D pegado al centro de la vista para saber a donde apunta la cabeza
