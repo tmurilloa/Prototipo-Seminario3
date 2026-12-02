@@ -194,6 +194,11 @@ async function init() {
   // ---- Panel de datos flotante (canvas 2D -> HUD + plano VR) ----
   crearPanel();
 
+  // En VR, el panel se engancha a la camara (sigue la cabeza, esquina abajo-izq)
+  // y se suelta al salir. Fuera de VR queda clavado en el mundo (como siempre).
+  renderer.xr.addEventListener('sessionstart', engancharPanelVR);
+  renderer.xr.addEventListener('sessionend', desengancharPanelVR);
+
   // ---- Botones de interfaz en pantalla ----------------------
   document.getElementById('btn-estado').addEventListener('click', alternarEstado);
   document.getElementById('btn-termico').addEventListener('click', alternarTermico);
@@ -2213,6 +2218,51 @@ function sondearBotonVista() {
   botonVistaPrev = pulsado;
 }
 
+// Locomocion continua en VR con el joystick del mando (llamado desde el loop).
+// Mueve el dolly en el plano horizontal, en la direccion en que mira la cabeza,
+// igual que WASD en escritorio. SOLO en vista de suelo (en aerea no se mueve).
+function moverVR(dt) {
+  if (!renderer.xr.isPresenting) return;
+  if (!CONFIG.vr.movimiento) return;
+  if (vistaActual !== 'suelo') return;        // en el mirador aereo no hay locomocion
+  const sesion = renderer.xr.getSession();
+  if (!sesion) return;
+
+  // Leer el joystick: en mandos tipo Quest, axes[2]=X (lateral), axes[3]=Y
+  // (adelante/atras). Algunos mandos usan axes[0]/[1]; probamos ambos pares y
+  // nos quedamos con el que tenga mayor empuje.
+  let ejeX = 0, ejeY = 0;
+  for (const fuente of sesion.inputSources) {
+    const gp = fuente.gamepad;
+    if (!gp || !gp.axes) continue;
+    const a = gp.axes;
+    const x2 = a.length > 3 ? a[2] : (a[0] || 0);
+    const y2 = a.length > 3 ? a[3] : (a[1] || 0);
+    if (Math.abs(x2) + Math.abs(y2) > Math.abs(ejeX) + Math.abs(ejeY)) {
+      ejeX = x2; ejeY = y2;
+    }
+  }
+
+  // Zona muerta: ignorar empujes pequenos (evita que el dolly derive solo).
+  const zm = CONFIG.vr.zonaMuerta;
+  if (Math.abs(ejeX) < zm && Math.abs(ejeY) < zm) return;
+
+  // Direccion de la cabeza en el plano horizontal (yaw). Con ella convertimos
+  // "adelante segun el joystick" en "adelante segun donde miras".
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const adelante = new THREE.Vector3(dir.x, 0, dir.z);
+  if (adelante.lengthSq() < 1e-4) adelante.set(0, 0, -1);
+  adelante.normalize();
+  const derecha = new THREE.Vector3(adelante.z, 0, -adelante.x); // perpendicular
+
+  const d = CONFIG.vr.velocidad * dt;
+  // ejeY negativo = joystick hacia arriba = avanzar; ejeX positivo = derecha.
+  dolly.position.addScaledVector(adelante, -ejeY * d);
+  dolly.position.addScaledVector(derecha, ejeX * d);
+  dolly.position.y = 0;   // no volar: la altura la pone el seguimiento de cabeza XR
+}
+
 // =============================================================
 //  PANEL DE DATOS (canvas 2D -> HUD en pantalla + plano flotante en VR)
 // =============================================================
@@ -2243,11 +2293,36 @@ function crearPanel() {
     mat
   );
   // Ubicado a un lado del punto central, a la altura de la vista, ligeramente girado.
+  // Esta es la ubicacion en ESCRITORIO (clavada en el mundo). En VR el panel se
+  // "engancha" a la camara (ver engancharPanelVR) para que siga la cabeza y quede
+  // siempre abajo-izquierda; por eso guardamos su posicion/rotacion de mundo.
   panel.malla.position.set(-1.8, 1.55, 8.2);
   panel.malla.rotation.y = THREE.MathUtils.degToRad(32);
+  panel.posMundo = panel.malla.position.clone();      // para restaurar al salir de VR
+  panel.rotMundo = panel.malla.rotation.clone();
   scene.add(panel.malla);
 
   dibujarPanel(true);
+}
+
+// Engancha el panel de datos a la camara (hijo de ella) para que en VR siga la
+// cabeza y quede fijo en una esquina de la vista. Se llama al ENTRAR en VR.
+function engancharPanelVR() {
+  if (!panel.malla || panel.malla.parent === camera) return;
+  const h = CONFIG.hudVR;
+  camera.add(panel.malla);                 // ahora su posicion/rotacion son LOCALES a la camara
+  panel.malla.position.set(h.x, h.y, h.z); // esquina abajo-izquierda, al frente
+  panel.malla.rotation.set(0, 0, 0);       // de cara al usuario (mira con la camara)
+  panel.malla.scale.setScalar(h.escala);
+}
+
+// Devuelve el panel a su sitio clavado en el mundo. Se llama al SALIR de VR.
+function desengancharPanelVR() {
+  if (!panel.malla || panel.malla.parent !== camera) return;
+  scene.add(panel.malla);                  // vuelve a la escena (coords de mundo)
+  panel.malla.position.copy(panel.posMundo);
+  panel.malla.rotation.copy(panel.rotMundo);
+  panel.malla.scale.setScalar(1);
 }
 
 // Dibuja el contenido del panel en el canvas. Throttle: ~4 veces por segundo,
@@ -2434,19 +2509,28 @@ function actualizarPinMirado() {
         dibujarPanelDetalle(pi);
         panelDet.idActual = pi.id;
       }
-      // Colocar el panel FRENTE a la camara (a distancia fija), un poco por
-      // DEBAJO del centro para no tapar el pin que se esta mirando. Mira a camara.
+      // Colocar el panel FRENTE a la camara, a distancia fija, y un poco por
+      // DEBAJO para no tapar el pin que se esta mirando. Clave para VR: el
+      // panel debe quedar VERTICAL y "de cara" al usuario, SIN heredar el
+      // cabeceo de la cabeza/dolly (si no, en la vista aerea inclinada sale
+      // ladeado y no se lee). Por eso usamos la direccion de mirada aplanada
+      // al plano horizontal y bajamos con el "abajo" del MUNDO, no el de la camara.
       const dist = 20;   // metros delante de la camara
-      const dir = new THREE.Vector3();
-      camera.getWorldDirection(dir);
       const camPos = new THREE.Vector3();
       camera.getWorldPosition(camPos);
-      // Vector "abajo" relativo a la camara, para bajar un poco el panel.
-      const abajo = new THREE.Vector3(0, -1, 0).applyQuaternion(camera.quaternion);
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      // Direccion horizontal de la mirada (quitamos la componente vertical).
+      const dirPlano = new THREE.Vector3(dir.x, 0, dir.z);
+      if (dirPlano.lengthSq() < 1e-4) dirPlano.set(0, 0, -1); // mirando casi recto abajo
+      dirPlano.normalize();
       panelDet.malla.position.copy(camPos)
-        .addScaledVector(dir, dist)
-        .addScaledVector(abajo, 2.5);
-      panelDet.malla.quaternion.copy(camera.quaternion);
+        .addScaledVector(dirPlano, dist)   // al frente, en horizontal
+        .addScaledVector(new THREE.Vector3(0, -1, 0), 6); // bajar (mundo), no diagonal
+      // Orientar el panel para que mire al usuario pero quede VERTICAL: solo
+      // giramos en el eje Y (yaw), sin cabeceo (pitch) ni balanceo (roll).
+      const anguloY = Math.atan2(dirPlano.x, dirPlano.z);
+      panelDet.malla.rotation.set(0, anguloY + Math.PI, 0);
       panelDet.malla.visible = true;
       return;
     }
@@ -2461,6 +2545,7 @@ function loop() {
   actualizarCamaraAnim(dt);    // avanza la animacion de vista suelo<->aerea (escritorio)
   sondearBotonVista();         // boton A/X del mando VR -> alterna vista
   moverEscritorio(dt);
+  moverVR(dt);                 // locomocion con joystick en VR (solo vista suelo)
   leerSuperficieMirada();
   dibujarPanel();          // redibuja el panel (throttled internamente)
   // Animar el aire ondulante si esta visible.

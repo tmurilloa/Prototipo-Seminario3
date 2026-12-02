@@ -177,6 +177,25 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
       de SUPERFICIE (igual que la camara termica)" en vez de "no son mediciones...".
     - **Leyenda termica** (index.html) sincronizada 35 -> 32 °C con `escalaMin`. Sin tocar
       el importmap/CSP. Sin referencias bibliograficas en pantalla (van en la charla).
+16. **Ajustes tras la 1a sesion con gafas Quest 3 (hecho).** El usuario probo en VR y
+    pidio 4 correcciones:
+    - **Vista aerea menos picada:** `CONFIG.camaraAerea.inclinacionGrados` 60 -> 45. Mas
+      horizontal, se aprecia mejor la avenida. (En VR inclina el dolly ese angulo.)
+    - **Panel de detalle de los pines VERTICAL en VR:** antes copiaba `camera.quaternion`
+      y heredaba el cabeceo del dolly aereo (salia ladeado, no se leia). Ahora
+      `actualizarPinMirado` lo coloca con la direccion de mirada APLANADA al horizonte y
+      lo orienta solo en yaw (queda vertical y de cara). Tambien se baja con el "abajo"
+      del mundo, no el de la camara.
+    - **HUD del panel general PEGADO A LA CABEZA en VR:** antes estaba clavado en el mundo
+      y al girar la cabeza se perdia. Ahora en VR el panel se hace hijo de la camara
+      (`engancharPanelVR` en `sessionstart`, `desengancharPanelVR` en `sessionend`) y queda
+      fijo abajo-izquierda siguiendo la mirada. Posicion en `CONFIG.hudVR` (x,y,z,escala).
+      En escritorio NO cambia (sigue clavado en el mundo + HUD CSS en la esquina).
+    - **Locomocion con joystick en VR:** ver la decision actualizada en la seccion 3
+      (`moverVR`, `CONFIG.vr`). Continuo, suave, SOLO en vista suelo.
+    PENDIENTE: confirmar los 4 en una 2a sesion de gafas (sobre todo si la locomocion
+    continua marea: si marea, bajar `CONFIG.vr.velocidad` o desactivar `CONFIG.vr.movimiento`).
+
 
 
 ---
@@ -199,7 +218,13 @@ Todo lo siguiente funciona y está auto-revisado con capturas headless:
   pueden tener wifi inestable y la versión queda congelada. No lo cambies a CDN.
 - **Sin framework de build** (sin Vite/webpack). Se sirve como archivos estáticos. Mantenlo
   simple: HTML + módulos ES + import map.
-- **Cámara fija en VR** (sin locomoción continua) por mareo. En escritorio sí hay WASD.
+- **Locomocion en VR (actualizado tras la sesion con gafas):** AHORA hay movimiento
+  CONTINUO con el joystick del mando, pero SOLO en vista de suelo (en la vista aerea el
+  usuario se queda en el mirador). Antes la camara era fija en VR por mareo; el usuario
+  probo las gafas y pidio moverse como en escritorio (WASD). Velocidad suave (3 m/s) para
+  reducir el mareo; config en `CONFIG.vr` (`movimiento`, `velocidad`, `zonaMuerta`).
+  Funcion `moverVR` en el loop. Si marea en una demo, bajar la velocidad o poner
+  `CONFIG.vr.movimiento=false` (vuelve a camara fija). En escritorio sigue el WASD de siempre.
 - **Datos separados del código**: geometría en `data/manzana.json`, cifras/temperaturas/
   colores en `data/config.js`. Si añades parámetros ajustables, ponlos en el config, no
   hardcodeados.

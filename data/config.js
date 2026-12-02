@@ -136,6 +136,18 @@ export const CONFIG = {
   },
 
   // -----------------------------------------------------------
+  // Locomocion en VR (mando). Movimiento CONTINUO con el joystick, igual que
+  // WASD en escritorio, pero SOLO en vista de suelo (en la vista aerea el
+  // usuario se queda en el mirador). Ojo: el movimiento continuo puede marear
+  // a algunas personas; si molesta, bajar la velocidad o poner movimiento:false.
+  // -----------------------------------------------------------
+  vr: {
+    movimiento: true,   // activar/desactivar locomocion con joystick en VR
+    velocidad: 3.0,     // m/s  velocidad de desplazamiento (suave, menos mareo)
+    zonaMuerta: 0.15    // ignora empujes pequenos del joystick (evita deriva)
+  },
+
+  // -----------------------------------------------------------
   // Camara aerea (vista panoramica tipo "mirador"). Un toggle alterna entre
   // la vista de SUELO (actual, a la altura de los ojos) y esta vista ELEVADA
   // e inclinada, pensada para apreciar las cubiertas frias y el contraste
@@ -144,8 +156,22 @@ export const CONFIG = {
   camaraAerea: {
     altura: 45,          // m  a que altura se eleva el mirador
     distancia: 55,       // m  cuanto se aleja hacia atras (eje +Z) para ver la manzana
-    inclinacionGrados: 60, // grados de cabeceo hacia abajo (0=horizonte, 90=cenital)
+    inclinacionGrados: 45, // grados de cabeceo hacia abajo (0=horizonte, 90=cenital)
     miraY: 8             // m  altura del punto al que apunta (centro de la manzana)
+  },
+
+  // -----------------------------------------------------------
+  // HUD del panel de datos en VR. En escritorio el panel esta clavado en el
+  // mundo (abajo-izquierda) y ademas hay un HUD en pantalla. En VR eso no sirve
+  // (el usuario gira la cabeza y el panel se queda atras), asi que el panel se
+  // "engancha" a la camara: queda fijo en una esquina de la vista y SIGUE la
+  // cabeza. Estos valores son la posicion LOCAL respecto a la camara (metros).
+  // -----------------------------------------------------------
+  hudVR: {
+    x: -0.42,     // m  desplazamiento a la izquierda (negativo = izquierda)
+    y: -0.32,     // m  desplazamiento hacia abajo (negativo = abajo)
+    z: -1.1,      // m  distancia delante de la cara (negativo = al frente)
+    escala: 0.9   // factor de tamano del panel enganchado (1 = tamano base 1.1 m)
   },
 
   // -----------------------------------------------------------
